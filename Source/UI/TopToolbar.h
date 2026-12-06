@@ -42,6 +42,9 @@ public:
 private:
     MidMakerAudioProcessor& processor;
 
+    juce::TextButton melodicModeBtn { "Melodic" };
+    juce::TextButton drumModeBtn    { "Drums" };
+
     juce::TextButton recordBtn { "Record" };
     juce::TextButton openBtn   { "Open Audio" };
     juce::TextButton playBtn   { "Play" };

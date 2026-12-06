@@ -16,8 +16,9 @@ public:
     static constexpr int kMinMidi = 21;  // A0
     static constexpr int kMaxMidi = 108; // C8
     static constexpr int kTotalKeys = kMaxMidi - kMinMidi + 1;
-    static constexpr int kGutterWidth = 64;
+    static constexpr int kGutterWidth = 76;
     static constexpr int kRulerHeight = 24;
+    static constexpr int kChordLaneHeight = 24;
     static constexpr int kVelocityLaneHeight = 68;
     static constexpr int kHScrollHeight = 14;
 
@@ -59,8 +60,15 @@ private:
 
     juce::Rectangle<int> getGridArea() const;
     juce::Rectangle<int> getRulerArea() const;
+    juce::Rectangle<int> getChordLaneArea() const;
     juce::Rectangle<int> getKeysArea() const;
     juce::Rectangle<int> getVelocityArea() const;
+
+    int topGridOffset() const noexcept;
+    float activeRowHeight() const noexcept;
+    static int drumLaneIndexForMidi(int midiNote) noexcept;
+    static int midiForDrumLaneIndex(int laneIndex) noexcept;
+    static juce::Colour colorForDrumMidi(int midiNote);
 
     float secToX(double sec) const noexcept;
     double xToSec(float x) const noexcept;
@@ -77,12 +85,15 @@ private:
     void commitNotesToProcessor(bool pushUndo = true);
     void editVelocityAt(juce::Point<float> pos);
     void drawPianoKeys(juce::Graphics& g, juce::Rectangle<int> area);
+    void drawDrumLaneHeaders(juce::Graphics& g, juce::Rectangle<int> area);
     void drawRuler(juce::Graphics& g, juce::Rectangle<int> area);
+    void drawChordLane(juce::Graphics& g, juce::Rectangle<int> area);
     void drawGridAndNotes(juce::Graphics& g, juce::Rectangle<int> area);
     void drawVelocityLane(juce::Graphics& g, juce::Rectangle<int> area);
 
     MidMakerAudioProcessor& processor;
     std::vector<NoteEvent> notes;
+    std::vector<ChordEvent> chords;
     juce::ScrollBar hScrollBar { false };
     bool updatingScrollBar = false;
 

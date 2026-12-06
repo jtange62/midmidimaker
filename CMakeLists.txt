@@ -23,6 +23,8 @@ add_library(MidMakerCore STATIC
     Source/Model/MusicTheory.cpp
     Source/Engine/BasicPitchEngine.h
     Source/Engine/BasicPitchEngine.cpp
+    Source/Engine/DrumEngine.h
+    Source/Engine/DrumEngine.cpp
     Source/Engine/RealtimePitchTracker.h
     Source/Engine/RealtimePitchTracker.cpp
     Source/Engine/PreviewSynth.h
@@ -79,6 +81,8 @@ target_sources(MidMaker PRIVATE
     Source/UI/PianoRollComponent.cpp
     Source/UI/ControlSidebar.h
     Source/UI/ControlSidebar.cpp
+    Source/UI/CircleOfFifthsComponent.h
+    Source/UI/CircleOfFifthsComponent.cpp
     Source/UI/TopToolbar.h
     Source/UI/TopToolbar.cpp
 )

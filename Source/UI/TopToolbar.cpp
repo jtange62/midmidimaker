@@ -67,6 +67,22 @@ void MidiDragChip::mouseDrag(const juce::MouseEvent& e)
 TopToolbar::TopToolbar(MidMakerAudioProcessor& proc)
     : processor(proc), dragChip(proc)
 {
+    addAndMakeVisible(melodicModeBtn);
+    melodicModeBtn.setColour(juce::TextButton::buttonOnColourId, Theme::accentBlue);
+    melodicModeBtn.setTooltip("Melodic / Harmonic Mode: Spotify Basic Pitch polyphonic AI + Chord Detection + Circle of 5ths");
+    melodicModeBtn.onClick = [this] {
+        processor.setAnalysisMode(AnalysisMode::Melodic, true);
+        refreshFromProcessor();
+    };
+
+    addAndMakeVisible(drumModeBtn);
+    drumModeBtn.setColour(juce::TextButton::buttonOnColourId, Theme::accentAmber.darker(0.15f));
+    drumModeBtn.setTooltip("Drum / Percussion Mode: Multi-band transient analyzer -> GM Drum Map (Kick, Snare, Hats, Toms, Cymbals)");
+    drumModeBtn.onClick = [this] {
+        processor.setAnalysisMode(AnalysisMode::Drums, true);
+        refreshFromProcessor();
+    };
+
     addAndMakeVisible(recordBtn);
     recordBtn.setColour(juce::TextButton::buttonColourId, Theme::bgCard);
     recordBtn.setColour(juce::TextButton::buttonOnColourId, Theme::accentRed);
@@ -150,9 +166,10 @@ void TopToolbar::paint(juce::Graphics& g)
     g.setFont(juce::FontOptions(19.0f).withStyle("Bold"));
     g.drawText("MidMaker", brandArea.withHeight(20.0f), juce::Justification::centredLeft, false);
 
-    g.setColour(Theme::textMuted);
-    g.setFont(juce::FontOptions(10.5f));
-    g.drawText("BASIC PITCH AI STUDIO", brandArea.withTrimmedTop(20.0f), juce::Justification::centredLeft, false);
+    g.setColour(processor.isDrumMode() ? Theme::accentAmber : Theme::textMuted);
+    g.setFont(juce::FontOptions(10.0f).withStyle("Bold"));
+    g.drawText(processor.isDrumMode() ? "DRUM / PERCUSSION MODE" : "BASIC PITCH AI STUDIO",
+               brandArea.withTrimmedTop(20.0f), juce::Justification::centredLeft, false);
 
     // Status pill / progress bar at bottom-left or under transport
     if (cachedTranscribing)
@@ -169,42 +186,51 @@ void TopToolbar::paint(juce::Graphics& g)
 void TopToolbar::resized()
 {
     auto area = getLocalBounds().reduced(12, 11);
-    area.removeFromLeft(162); // Brand logo space
+    area.removeFromLeft(148); // Brand logo space
 
-    recordBtn.setBounds(area.removeFromLeft(84));
-    area.removeFromLeft(6);
-    openBtn.setBounds(area.removeFromLeft(88));
-    area.removeFromLeft(12);
-
-    playBtn.setBounds(area.removeFromLeft(68));
-    area.removeFromLeft(6);
-    loopBtn.setBounds(area.removeFromLeft(52));
+    melodicModeBtn.setBounds(area.removeFromLeft(66));
+    area.removeFromLeft(3);
+    drumModeBtn.setBounds(area.removeFromLeft(58));
     area.removeFromLeft(10);
 
-    undoBtn.setBounds(area.removeFromLeft(48));
+    recordBtn.setBounds(area.removeFromLeft(78));
+    area.removeFromLeft(5);
+    openBtn.setBounds(area.removeFromLeft(82));
+    area.removeFromLeft(10);
+
+    playBtn.setBounds(area.removeFromLeft(60));
+    area.removeFromLeft(5);
+    loopBtn.setBounds(area.removeFromLeft(48));
+    area.removeFromLeft(8);
+
+    undoBtn.setBounds(area.removeFromLeft(46));
     area.removeFromLeft(4);
-    redoBtn.setBounds(area.removeFromLeft(48));
-    area.removeFromLeft(12);
+    redoBtn.setBounds(area.removeFromLeft(46));
+    area.removeFromLeft(10);
 
     // Right side export controls
-    exportBtn.setBounds(area.removeFromRight(88));
-    area.removeFromRight(8);
-    dragChip.setBounds(area.removeFromRight(138));
-    area.removeFromRight(14);
+    exportBtn.setBounds(area.removeFromRight(84));
+    area.removeFromRight(6);
+    dragChip.setBounds(area.removeFromRight(132));
+    area.removeFromRight(10);
 
     // Mix slider in remaining center space
-    if (area.getWidth() >= 140)
+    if (area.getWidth() >= 115)
     {
-        const int mixWidth = std::min(190, area.getWidth());
+        const int mixWidth = std::min(175, area.getWidth());
         auto mixBox = area.withSizeKeepingCentre(mixWidth, area.getHeight());
-        mixAudioLbl.setBounds(mixBox.removeFromLeft(38));
-        mixMidiLbl.setBounds(mixBox.removeFromRight(34));
+        mixAudioLbl.setBounds(mixBox.removeFromLeft(36));
+        mixMidiLbl.setBounds(mixBox.removeFromRight(32));
         mixSlider.setBounds(mixBox.reduced(2, 0));
     }
 }
 
 void TopToolbar::refreshFromProcessor()
 {
+    const bool drumMode = processor.isDrumMode();
+    melodicModeBtn.setToggleState(!drumMode, juce::dontSendNotification);
+    drumModeBtn.setToggleState(drumMode, juce::dontSendNotification);
+
     cachedTranscribing = processor.isTranscribing();
     cachedProgress = processor.getTranscriptionProgress();
     cachedRecording = processor.isRecording();

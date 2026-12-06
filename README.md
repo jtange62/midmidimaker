@@ -5,6 +5,10 @@ A local, offline **Standalone + VST3** audio-to-MIDI studio in the spirit of `to
 ## Features
 
 - **Polyphonic AI Audio-to-MIDI (Spotify Basic Pitch)**: Runs the embedded `nmp.onnx` neural network 100% locally with zero cloud uploads. Caches model posteriors so adjusting **Attack Sensitivity**, **Sustain/Split**, **Min Note Length**, **Pitch Range**, **Sustain Recovery**, and **Pitch Bends** re-decodes the piano roll in < 2 ms without re-running inference.
+- **Drum / Percussion Mode (GM Drum Map)**: Switch to **Drums** in the toolbar to run a multi-band Parseval-power transient classifier (`Kick`, `Snare`, `Clap`, `Closed HH`, `Open HH`, `Low Tom`, `High Tom`, `Crash`, `Ride`) with real-time sensitivity/band-bias sliders, a color-coded Drum Grid editor, a synthesized preview drum kit, and standard GM Channel-10 MIDI export.
+- **Automatic Chord Detection & Interactive Circle of 5ths**:
+  - Recognizes chords (Major, Minor, 7, maj7, m7, sus2, sus4, dim, aug, power, and slash bass) with Roman numeral analysis (`I`, `vi`, `IV`, `V7`), shown in a clickable **Chord Track** above the piano roll and embedded as MIDI marker events on export.
+  - Interactive **Circle of 5ths** woven into the sidebar: highlights diatonic chords of the active key, animates live playback chord wedges & harmonic progression flow arcs, lets you click any wedge to set key + audition, or double-click a wedge to insert that chord directly at the playhead.
 - **Audio File Drop + Live DAW/Mic Capture**: Drag-and-drop `WAV`, `MP3`, `FLAC`, `AIFF`, `OGG`, or `M4A` files directly onto the window, or hit **Record** to capture live audio from your DAW track or microphone and transcribe immediately.
 - **Interactive Waveform Scrubbing & Piano Roll Editor**:
   - Click/drag the waveform header or ruler for live visual + Hann-windowed audible scrubbing, Shift+drag on the waveform to set a loop range, horizontal scrollbar + `Ctrl+Wheel` zoom + auto-follow playhead.

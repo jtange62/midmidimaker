@@ -2,6 +2,7 @@
 
 #include "../PluginProcessor.h"
 #include "MidMakerLookAndFeel.h"
+#include "CircleOfFifthsComponent.h"
 #include <juce_gui_basics/juce_gui_basics.h>
 
 namespace midmaker
@@ -30,13 +31,16 @@ public:
 
 private:
     void pushTranscriptionSettings();
+    void pushDrumSettings();
     void pushPostProcessSettings();
     void pushLiveSettings();
+    void updateModeVisibility();
 
     MidMakerAudioProcessor& processor;
     bool updatingFromProcessor = false;
+    bool lastDrumMode = false;
 
-    // --- Section 1: Basic Pitch AI ---
+    // --- Section 1A: Basic Pitch AI (Melodic Mode) ---
     juce::Label onsetLabel { {}, "Note Attack Sensitivity" };
     juce::Slider onsetSlider;
     juce::Label frameLabel { {}, "Note Sustain / Split" };
@@ -48,9 +52,30 @@ private:
     juce::ComboBox maxNoteBox;
     juce::ToggleButton pitchBendToggle { "Extract Pitch Bends" };
     juce::ToggleButton melodiaToggle   { "Sustain Recovery" };
+
+    // --- Section 1B: Drum / Percussion Engine (Drum Mode) ---
+    juce::Label drumSensLabel { {}, "Transient Sensitivity" };
+    juce::Slider drumSensSlider;
+    juce::Label drumSpaceLabel { {}, "Min Hit Spacing (ms)" };
+    juce::Slider drumSpaceSlider;
+    juce::Label kickGainLabel { {}, "Kick Bias" };
+    juce::Slider kickGainSlider;
+    juce::Label snareGainLabel { {}, "Snare Bias" };
+    juce::Slider snareGainSlider;
+    juce::Label hatGainLabel { {}, "Hi-Hat Bias" };
+    juce::Slider hatGainSlider;
+    juce::ToggleButton drumKickToggle   { "Kick" };
+    juce::ToggleButton drumSnareToggle  { "Snare" };
+    juce::ToggleButton drumHatToggle    { "Hi-Hats" };
+    juce::ToggleButton drumTomToggle    { "Toms" };
+    juce::ToggleButton drumCymbalToggle { "Cymbals" };
+
     juce::TextButton resetEditsBtn     { "Reset Manual Edits" };
 
-    // --- Section 2: Key, Scale & Quantize ---
+    // --- Section 2: Circle of 5ths, Key, Scale & Quantize ---
+    CircleOfFifthsComponent circleOfFifths;
+    juce::Label circleHintLabel { {}, "Click: Key  |  Dbl-Click: Insert Chord" };
+
     juce::Label bpmLabel { {}, "Tempo (BPM)" };
     juce::Slider bpmSlider;
     juce::ToggleButton syncBpmToggle { "Sync Host" };
@@ -63,7 +88,7 @@ private:
     juce::Label scaleLabel { {}, "Key & Scale" };
     juce::ComboBox rootBox;
     juce::ComboBox scaleBox;
-    juce::TextButton detectKeyBtn { "Auto-Detect Key" };
+    juce::TextButton detectKeyBtn { "Auto-Detect Key & Chords" };
     juce::ToggleButton snapScaleToggle { "Snap Notes to Scale" };
 
     juce::Label transposeLabel { {}, "Transpose" };

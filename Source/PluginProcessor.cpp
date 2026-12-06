@@ -31,37 +31,72 @@ void MidMakerAudioProcessor::TranscriptionWorker::run()
         return;
     }
 
-    BasicPitchPosteriors posteriors;
-    const bool ok = processor.basicPitch.runInference(
-        audioCopy,
-        sr,
-        posteriors,
-        [this](float progress) {
-            processor.transcriptionProgress.store(progress, std::memory_order_relaxed);
-            processor.triggerAsyncUpdate();
-        },
-        &processor.cancelTranscriptionFlag);
+    const AnalysisMode mode = processor.getAnalysisMode();
 
-    if (ok && !processor.cancelTranscriptionFlag.load(std::memory_order_relaxed))
+    if (mode == AnalysisMode::Drums)
     {
+        DrumFeatures drumFeat;
+        const bool ok = DrumEngine::analyzeAudio(
+            audioCopy,
+            sr,
+            drumFeat,
+            [this](float progress) {
+                processor.transcriptionProgress.store(progress, std::memory_order_relaxed);
+                processor.triggerAsyncUpdate();
+            },
+            &processor.cancelTranscriptionFlag);
+
+        if (ok && !processor.cancelTranscriptionFlag.load(std::memory_order_relaxed))
+        {
+            {
+                std::lock_guard<std::mutex> lock(processor.stateMutex);
+                processor.cachedDrumFeatures = std::move(drumFeat);
+                processor.hasManualEdits = false;
+                processor.undoStack.clear();
+                processor.redoStack.clear();
+                processor.redecodeNotesInternal();
+                processor.detectedChords.clear();
+                processor.statusText = "Drum Mode: detected " + juce::String(processor.currentNotes.size()) + " percussive hits (GM Drum Map)";
+            }
+            processor.publishPlaybackSnapshot();
+        }
+    }
+    else
+    {
+        BasicPitchPosteriors posteriors;
+        const bool ok = processor.basicPitch.runInference(
+            audioCopy,
+            sr,
+            posteriors,
+            [this](float progress) {
+                processor.transcriptionProgress.store(progress, std::memory_order_relaxed);
+                processor.triggerAsyncUpdate();
+            },
+            &processor.cancelTranscriptionFlag);
+
+        if (ok && !processor.cancelTranscriptionFlag.load(std::memory_order_relaxed))
+        {
+            {
+                std::lock_guard<std::mutex> lock(processor.stateMutex);
+                processor.cachedPosteriors = std::move(posteriors);
+                processor.hasManualEdits = false;
+                processor.undoStack.clear();
+                processor.redoStack.clear();
+                processor.redecodeNotesInternal();
+                processor.detectedKey = MusicTheory::detectKey(processor.currentNotes);
+                processor.updateChordsInternal();
+                processor.statusText = "Transcribed " + juce::String(processor.currentNotes.size())
+                                     + " notes  |  " + juce::String(processor.detectedChords.size()) + " chords  |  "
+                                     + MusicTheory::pitchClassName(processor.detectedKey.root)
+                                     + (processor.detectedKey.scale == ScaleType::Minor ? " Minor" : " Major");
+            }
+            processor.publishPlaybackSnapshot();
+        }
+        else if (!processor.cancelTranscriptionFlag.load(std::memory_order_relaxed))
         {
             std::lock_guard<std::mutex> lock(processor.stateMutex);
-            processor.cachedPosteriors = std::move(posteriors);
-            processor.hasManualEdits = false;
-            processor.undoStack.clear();
-            processor.redoStack.clear();
-            processor.redecodeNotesInternal();
-            processor.detectedKey = MusicTheory::detectKey(processor.currentNotes);
-            processor.statusText = "Transcribed " + juce::String(processor.currentNotes.size())
-                                 + " notes (" + MusicTheory::pitchClassName(processor.detectedKey.root)
-                                 + " " + (processor.detectedKey.scale == ScaleType::Minor ? "Minor" : "Major") + ")";
+            processor.statusText = "AI Error: " + processor.basicPitch.getLastError();
         }
-        processor.publishPlaybackSnapshot();
-    }
-    else if (!processor.cancelTranscriptionFlag.load(std::memory_order_relaxed))
-    {
-        std::lock_guard<std::mutex> lock(processor.stateMutex);
-        processor.statusText = "AI Error: " + processor.basicPitch.getLastError();
     }
 
     processor.transcribingActive.store(false, std::memory_order_relaxed);
@@ -168,6 +203,7 @@ void MidMakerAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
     double snapAudioSr = 44100.0;
     std::shared_ptr<const std::vector<NoteEvent>> snapNotes;
     LiveMidiSettings snapLive;
+    bool snapDrums = false;
     {
         const juce::SpinLock::ScopedTryLockType tryLock(snapshotLock);
         if (tryLock.isLocked())
@@ -176,8 +212,12 @@ void MidMakerAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
             snapAudioSr = activeSnapshot.audioSampleRate;
             snapNotes = activeSnapshot.notes;
             snapLive = activeSnapshot.liveSettings;
+            snapDrums = activeSnapshot.isDrumMode;
         }
     }
+
+    playbackSynth.setDrumMode(snapDrums);
+    auditionSynth.setDrumMode(snapDrums);
 
     // 3. Live real-time audio-to-MIDI out
     juce::MidiBuffer liveMidiOut;
@@ -425,8 +465,12 @@ bool MidMakerAudioProcessor::loadAudioFile(const juce::File& file, juce::String&
         std::lock_guard<std::mutex> lock(stateMutex);
         loadedAudio = std::move(newBuf);
         loadedSampleRate = reader->sampleRate;
+        cachedPosteriors.clear();
+        cachedDrumFeatures.clear();
         sourceName = file.getFileNameWithoutExtension();
-        statusText = "Loaded " + file.getFileName() + "  |  Running Basic Pitch AI...";
+        statusText = isDrumMode()
+            ? ("Loaded " + file.getFileName() + "  |  Analyzing Drums...")
+            : ("Loaded " + file.getFileName() + "  |  Running Basic Pitch AI...");
     }
 
     const double dur = getAudioDurationSec();
@@ -508,9 +552,11 @@ void MidMakerAudioProcessor::stopRecordingAndTranscribe()
         std::lock_guard<std::mutex> lock(stateMutex);
         loadedAudio = std::move(captured);
         loadedSampleRate = recordingSampleRate;
+        cachedPosteriors.clear();
+        cachedDrumFeatures.clear();
         sourceName = "LiveCapture";
         statusText = "Captured " + juce::String(static_cast<double>(n) / recordingSampleRate, 1)
-                   + "s  |  Running Basic Pitch AI...";
+                   + (isDrumMode() ? "s  |  Analyzing Drums..." : "s  |  Running Basic Pitch AI...");
     }
 
     playheadSec.store(0.0, std::memory_order_relaxed);
@@ -526,6 +572,49 @@ double MidMakerAudioProcessor::getRecordedDurationSec() const noexcept
 }
 
 //==============================================================================
+void MidMakerAudioProcessor::setAnalysisMode(AnalysisMode mode, bool reanalyzeIfLoaded)
+{
+    if (analysisMode.exchange(mode, std::memory_order_relaxed) == mode)
+        return;
+
+    setPlaying(false);
+    bool hasAudio = false;
+    bool canRedecodeCached = false;
+
+    {
+        std::lock_guard<std::mutex> lock(stateMutex);
+        hasAudio = (loadedAudio.getNumSamples() > 0);
+        if (mode == AnalysisMode::Drums && cachedDrumFeatures.isValid())
+            canRedecodeCached = true;
+        else if (mode == AnalysisMode::Melodic && cachedPosteriors.isValid())
+            canRedecodeCached = true;
+
+        if (canRedecodeCached)
+        {
+            hasManualEdits = false;
+            undoStack.clear();
+            redoStack.clear();
+            redecodeNotesInternal();
+            updateChordsInternal();
+            statusText = (mode == AnalysisMode::Drums)
+                ? ("Drum Mode: " + juce::String(currentNotes.size()) + " hits")
+                : ("Melodic AI: " + juce::String(currentNotes.size()) + " notes, " + juce::String(detectedChords.size()) + " chords");
+        }
+        else if (!hasAudio)
+        {
+            statusText = (mode == AnalysisMode::Drums)
+                ? "Drum Mode ready  |  Drop drum loop or hit Record"
+                : "Basic Pitch AI ready  |  Drop audio or hit Record";
+        }
+    }
+
+    publishPlaybackSnapshot();
+    triggerAsyncUpdate();
+
+    if (reanalyzeIfLoaded && hasAudio && !canRedecodeCached)
+        startTranscription();
+}
+
 void MidMakerAudioProcessor::startTranscription()
 {
     cancelTranscription();
@@ -534,7 +623,9 @@ void MidMakerAudioProcessor::startTranscription()
         std::lock_guard<std::mutex> lock(stateMutex);
         if (loadedAudio.getNumSamples() == 0)
             return;
-        statusText = "Analyzing audio with Basic Pitch AI...";
+        statusText = isDrumMode()
+            ? "Analyzing transients in Drum / Percussion Mode..."
+            : "Analyzing audio with Basic Pitch AI...";
     }
 
     cancelTranscriptionFlag.store(false, std::memory_order_relaxed);
@@ -559,15 +650,46 @@ void MidMakerAudioProcessor::cancelTranscription()
 
 void MidMakerAudioProcessor::redecodeNotesInternal()
 {
-    if (!cachedPosteriors.isValid())
-        return;
-
     PostProcessSettings pp = postProcessSettings;
     if (pp.syncToHostBpm)
         pp.bpm = hostBpm.load(std::memory_order_relaxed);
 
-    rawDecodedNotes = BasicPitchEngine::decodeNotes(cachedPosteriors, transcriptionSettings);
-    currentNotes = MusicTheory::applyPostProcessing(rawDecodedNotes, pp);
+    if (isDrumMode())
+    {
+        if (!cachedDrumFeatures.isValid())
+            return;
+        rawDecodedNotes = DrumEngine::decodeDrums(cachedDrumFeatures, drumSettings);
+        currentNotes = MusicTheory::applyPostProcessing(rawDecodedNotes, pp, true);
+    }
+    else
+    {
+        if (!cachedPosteriors.isValid())
+            return;
+        rawDecodedNotes = BasicPitchEngine::decodeNotes(cachedPosteriors, transcriptionSettings);
+        currentNotes = MusicTheory::applyPostProcessing(rawDecodedNotes, pp, false);
+    }
+}
+
+void MidMakerAudioProcessor::updateChordsInternal()
+{
+    if (isDrumMode() || currentNotes.empty())
+    {
+        detectedChords.clear();
+        return;
+    }
+
+    const double bpm = postProcessSettings.syncToHostBpm
+        ? hostBpm.load(std::memory_order_relaxed)
+        : postProcessSettings.bpm;
+
+    const int activeRoot = (postProcessSettings.scaleType != ScaleType::Chromatic)
+        ? postProcessSettings.scaleRoot
+        : detectedKey.root;
+    const ScaleType activeScale = (postProcessSettings.scaleType != ScaleType::Chromatic)
+        ? postProcessSettings.scaleType
+        : detectedKey.scale;
+
+    detectedChords = MusicTheory::detectChords(currentNotes, bpm, activeRoot, activeScale);
 }
 
 void MidMakerAudioProcessor::publishPlaybackSnapshot()
@@ -576,6 +698,7 @@ void MidMakerAudioProcessor::publishPlaybackSnapshot()
     double sr = 44100.0;
     std::shared_ptr<std::vector<NoteEvent>> notesPtr;
     LiveMidiSettings liveCopy;
+    const bool drumFlag = isDrumMode();
 
     {
         std::lock_guard<std::mutex> lock(stateMutex);
@@ -594,6 +717,7 @@ void MidMakerAudioProcessor::publishPlaybackSnapshot()
     activeSnapshot.audioSampleRate = sr;
     activeSnapshot.notes = std::move(notesPtr);
     activeSnapshot.liveSettings = liveCopy;
+    activeSnapshot.isDrumMode = drumFlag;
 }
 
 //==============================================================================
@@ -621,11 +745,39 @@ void MidMakerAudioProcessor::setTranscriptionSettings(const TranscriptionSetting
     {
         std::lock_guard<std::mutex> lock(stateMutex);
         transcriptionSettings = s;
-        if (redecodeImmediately && cachedPosteriors.isValid())
+        if (redecodeImmediately && !isDrumMode() && cachedPosteriors.isValid())
         {
             hasManualEdits = false;
             redecodeNotesInternal();
-            statusText = "Decoded " + juce::String(currentNotes.size()) + " notes";
+            updateChordsInternal();
+            statusText = "Decoded " + juce::String(currentNotes.size()) + " notes  |  " + juce::String(detectedChords.size()) + " chords";
+            changed = true;
+        }
+    }
+    if (changed)
+    {
+        publishPlaybackSnapshot();
+        triggerAsyncUpdate();
+    }
+}
+
+DrumSettings MidMakerAudioProcessor::getDrumSettings() const
+{
+    std::lock_guard<std::mutex> lock(stateMutex);
+    return drumSettings;
+}
+
+void MidMakerAudioProcessor::setDrumSettings(const DrumSettings& s, bool redecodeImmediately)
+{
+    bool changed = false;
+    {
+        std::lock_guard<std::mutex> lock(stateMutex);
+        drumSettings = s;
+        if (redecodeImmediately && isDrumMode() && cachedDrumFeatures.isValid())
+        {
+            hasManualEdits = false;
+            redecodeNotesInternal();
+            statusText = "Drum Mode: " + juce::String(currentNotes.size()) + " hits";
             changed = true;
         }
     }
@@ -653,7 +805,13 @@ void MidMakerAudioProcessor::setPostProcessSettings(const PostProcessSettings& s
             PostProcessSettings pp = postProcessSettings;
             if (pp.syncToHostBpm)
                 pp.bpm = hostBpm.load(std::memory_order_relaxed);
-            currentNotes = MusicTheory::applyPostProcessing(rawDecodedNotes, pp);
+            currentNotes = MusicTheory::applyPostProcessing(rawDecodedNotes, pp, isDrumMode());
+            updateChordsInternal();
+            changed = true;
+        }
+        else
+        {
+            updateChordsInternal();
             changed = true;
         }
     }
@@ -676,7 +834,8 @@ void MidMakerAudioProcessor::applyPostProcessingToEditedNotes()
         PostProcessSettings pp = postProcessSettings;
         if (pp.syncToHostBpm)
             pp.bpm = hostBpm.load(std::memory_order_relaxed);
-        currentNotes = MusicTheory::applyPostProcessing(currentNotes, pp);
+        currentNotes = MusicTheory::applyPostProcessing(currentNotes, pp, isDrumMode());
+        updateChordsInternal();
     }
     publishPlaybackSnapshot();
     triggerAsyncUpdate();
@@ -720,9 +879,9 @@ DetectedKey MidMakerAudioProcessor::autoDetectAndApplyKey(bool enableSnap)
             PostProcessSettings pp = postProcessSettings;
             if (pp.syncToHostBpm)
                 pp.bpm = hostBpm.load(std::memory_order_relaxed);
-            currentNotes = MusicTheory::applyPostProcessing(rawDecodedNotes, pp);
+            currentNotes = MusicTheory::applyPostProcessing(rawDecodedNotes, pp, isDrumMode());
         }
-        else if (enableSnap)
+        else if (enableSnap && !isDrumMode())
         {
             undoStack.push_back(currentNotes);
             if (undoStack.size() > 40)
@@ -731,6 +890,7 @@ DetectedKey MidMakerAudioProcessor::autoDetectAndApplyKey(bool enableSnap)
             for (auto& n : currentNotes)
                 n.midiNote = MusicTheory::snapNoteToScale(n.midiNote, key.root, key.scale);
         }
+        updateChordsInternal();
 
         statusText = "Detected key: " + MusicTheory::pitchClassName(key.root) + " "
                    + MusicTheory::scaleName(key.scale)
@@ -739,6 +899,69 @@ DetectedKey MidMakerAudioProcessor::autoDetectAndApplyKey(bool enableSnap)
     publishPlaybackSnapshot();
     triggerAsyncUpdate();
     return key;
+}
+
+std::vector<ChordEvent> MidMakerAudioProcessor::getDetectedChords() const
+{
+    std::lock_guard<std::mutex> lock(stateMutex);
+    return detectedChords;
+}
+
+void MidMakerAudioProcessor::auditionChord(int rootPitchClass, bool isMinor, float velocity)
+{
+    if (isDrumMode())
+        return;
+
+    const auto triad = MusicTheory::buildTriadMidiNotes(rootPitchClass, isMinor, 48);
+    for (int m : triad)
+        auditionNoteOn(m, velocity);
+
+    juce::Timer::callAfterDelay(420, [this, triad] {
+        for (int m : triad)
+            auditionNoteOff(m);
+    });
+}
+
+void MidMakerAudioProcessor::insertChordAtPlayhead(int rootPitchClass, bool isMinor)
+{
+    if (isDrumMode())
+        return;
+
+    const double startSec = playheadSec.load(std::memory_order_relaxed);
+    double beatDur = 1.0;
+    {
+        std::lock_guard<std::mutex> lock(stateMutex);
+        const double bpm = std::clamp(postProcessSettings.syncToHostBpm ? hostBpm.load(std::memory_order_relaxed) : postProcessSettings.bpm, 40.0, 240.0);
+        beatDur = 2.0 * (60.0 / bpm); // 2-beat chord block
+
+        undoStack.push_back(currentNotes);
+        if (undoStack.size() > 40)
+            undoStack.pop_front();
+        redoStack.clear();
+
+        for (auto& n : currentNotes)
+            n.selected = false;
+
+        const auto triad = MusicTheory::buildTriadMidiNotes(rootPitchClass, isMinor, 48);
+        for (int m : triad)
+        {
+            NoteEvent ev;
+            ev.id = allocateNoteId();
+            ev.midiNote = m;
+            ev.startSec = startSec;
+            ev.durationSec = beatDur;
+            ev.velocity = 0.78f;
+            ev.amplitude = 0.78f;
+            ev.selected = true;
+            currentNotes.push_back(ev);
+        }
+        hasManualEdits = true;
+        updateChordsInternal();
+    }
+
+    auditionChord(rootPitchClass, isMinor, 0.75f);
+    publishPlaybackSnapshot();
+    triggerAsyncUpdate();
 }
 
 //==============================================================================
@@ -761,6 +984,7 @@ void MidMakerAudioProcessor::setEditedNotes(const std::vector<NoteEvent>& newNot
         }
         currentNotes = newNotes;
         hasManualEdits = true;
+        updateChordsInternal();
     }
     publishPlaybackSnapshot();
     triggerAsyncUpdate();
@@ -770,11 +994,12 @@ void MidMakerAudioProcessor::resetEditsToRawDecoded()
 {
     {
         std::lock_guard<std::mutex> lock(stateMutex);
-        if (!cachedPosteriors.isValid())
+        if (isDrumMode() ? !cachedDrumFeatures.isValid() : !cachedPosteriors.isValid())
             return;
         undoStack.push_back(currentNotes);
         hasManualEdits = false;
         redecodeNotesInternal();
+        updateChordsInternal();
     }
     publishPlaybackSnapshot();
     triggerAsyncUpdate();
@@ -964,38 +1189,45 @@ void MidMakerAudioProcessor::auditionNoteOff(int midiNote)
 juce::File MidMakerAudioProcessor::exportMidiToTempFile() const
 {
     std::vector<NoteEvent> notesCopy;
+    std::vector<ChordEvent> chordsCopy;
     double bpm = 120.0;
     bool bends = true;
+    bool drums = isDrumMode();
     juce::String baseName;
 
     {
         std::lock_guard<std::mutex> lock(stateMutex);
         notesCopy = currentNotes;
+        chordsCopy = detectedChords;
         bpm = postProcessSettings.syncToHostBpm ? hostBpm.load(std::memory_order_relaxed) : postProcessSettings.bpm;
         bends = transcriptionSettings.includePitchBends;
         baseName = sourceName.isEmpty() ? "MidMaker" : sourceName;
     }
 
-    const juce::String safeName = juce::File::createLegalFileName(baseName) + "_MidMaker.mid";
+    const juce::String suffix = drums ? "_MidMaker_Drums.mid" : "_MidMaker.mid";
+    const juce::String safeName = juce::File::createLegalFileName(baseName) + suffix;
     const juce::File dir = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("MidMakerExports");
     dir.createDirectory();
     const juce::File target = dir.getChildFile(safeName);
-    MusicTheory::writeMidiFile(notesCopy, bpm, bends, target);
+    MusicTheory::writeMidiFile(notesCopy, bpm, bends, target, drums, chordsCopy);
     return target;
 }
 
 bool MidMakerAudioProcessor::exportMidiToFile(const juce::File& targetFile) const
 {
     std::vector<NoteEvent> notesCopy;
+    std::vector<ChordEvent> chordsCopy;
     double bpm = 120.0;
     bool bends = true;
+    bool drums = isDrumMode();
     {
         std::lock_guard<std::mutex> lock(stateMutex);
         notesCopy = currentNotes;
+        chordsCopy = detectedChords;
         bpm = postProcessSettings.syncToHostBpm ? hostBpm.load(std::memory_order_relaxed) : postProcessSettings.bpm;
         bends = transcriptionSettings.includePitchBends;
     }
-    return MusicTheory::writeMidiFile(notesCopy, bpm, bends, targetFile);
+    return MusicTheory::writeMidiFile(notesCopy, bpm, bends, targetFile, drums, chordsCopy);
 }
 
 //==============================================================================

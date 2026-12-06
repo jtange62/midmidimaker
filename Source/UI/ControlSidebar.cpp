@@ -19,7 +19,6 @@ void LiveTunerMeter::paint(juce::Graphics& g)
     const float freq = processor.getLiveDetectedFreq();
     const float db = processor.getInputLevelDb();
 
-    // Left: note name readout
     auto left = b.removeFromLeft(88.0f).reduced(6.0f, 4.0f);
     g.setColour(midi >= 0 ? Theme::accentGreen : Theme::textMuted);
     g.setFont(juce::FontOptions(19.0f).withStyle("Bold"));
@@ -33,7 +32,6 @@ void LiveTunerMeter::paint(juce::Graphics& g)
         : (juce::String(static_cast<int>(std::round(db))) + " dB");
     g.drawText(sub, left.withTrimmedTop(22.0f), juce::Justification::centred, false);
 
-    // Right: cents tuning bar + input level meter
     auto right = b.reduced(8.0f, 8.0f);
     auto centsBar = right.removeFromTop(14.0f);
     g.setColour(Theme::bgCard);
@@ -63,7 +61,7 @@ void LiveTunerMeter::paint(juce::Graphics& g)
 
 //==============================================================================
 ControlSidebarContent::ControlSidebarContent(MidMakerAudioProcessor& proc)
-    : processor(proc), liveTuner(proc)
+    : processor(proc), circleOfFifths(proc), liveTuner(proc)
 {
     auto styleLabel = [this](juce::Label& l) {
         l.setFont(juce::FontOptions(11.5f));
@@ -80,7 +78,7 @@ ControlSidebarContent::ControlSidebarContent(MidMakerAudioProcessor& proc)
         addAndMakeVisible(s);
     };
 
-    // --- Section 1: Basic Pitch AI ---
+    // --- Section 1A: Basic Pitch AI ---
     styleLabel(onsetLabel);
     styleSlider(onsetSlider, 0.05, 0.95, 0.01);
     onsetSlider.onValueChange = [this] { pushTranscriptionSettings(); };
@@ -109,10 +107,57 @@ ControlSidebarContent::ControlSidebarContent(MidMakerAudioProcessor& proc)
     addAndMakeVisible(pitchBendToggle);
     addAndMakeVisible(melodiaToggle);
 
+    // --- Section 1B: Drum / Percussion Engine ---
+    styleLabel(drumSensLabel);
+    styleSlider(drumSensSlider, 0.10, 0.95, 0.01);
+    drumSensSlider.onValueChange = [this] { pushDrumSettings(); };
+
+    styleLabel(drumSpaceLabel);
+    styleSlider(drumSpaceSlider, 25.0, 200.0, 5.0, " ms");
+    drumSpaceSlider.onValueChange = [this] { pushDrumSettings(); };
+
+    styleLabel(kickGainLabel);
+    styleSlider(kickGainSlider, 0.25, 1.80, 0.05);
+    kickGainSlider.onValueChange = [this] { pushDrumSettings(); };
+
+    styleLabel(snareGainLabel);
+    styleSlider(snareGainSlider, 0.25, 1.80, 0.05);
+    snareGainSlider.onValueChange = [this] { pushDrumSettings(); };
+
+    styleLabel(hatGainLabel);
+    styleSlider(hatGainSlider, 0.25, 1.80, 0.05);
+    hatGainSlider.onValueChange = [this] { pushDrumSettings(); };
+
+    drumKickToggle.setColour(juce::ToggleButton::tickColourId, Theme::accentRed);
+    drumSnareToggle.setColour(juce::ToggleButton::tickColourId, Theme::accentAmber);
+    drumHatToggle.setColour(juce::ToggleButton::tickColourId, Theme::accentCyan);
+    drumTomToggle.setColour(juce::ToggleButton::tickColourId, Theme::accentPurple);
+    drumCymbalToggle.setColour(juce::ToggleButton::tickColourId, Theme::accentGreen);
+
+    for (auto* tb : { &drumKickToggle, &drumSnareToggle, &drumHatToggle, &drumTomToggle, &drumCymbalToggle })
+    {
+        tb->onClick = [this] { pushDrumSettings(); };
+        addAndMakeVisible(*tb);
+    }
+
     resetEditsBtn.onClick = [this] { processor.resetEditsToRawDecoded(); };
     addAndMakeVisible(resetEditsBtn);
 
-    // --- Section 2: Key, Scale & Quantize ---
+    // --- Section 2: Circle of 5ths, Key, Scale & Quantize ---
+    circleOfFifths.onKeySelected = [this](int root, ScaleType scale) {
+        PostProcessSettings pp = processor.getPostProcessSettings();
+        pp.scaleRoot = root;
+        pp.scaleType = scale;
+        processor.setPostProcessSettings(pp, true);
+        refreshFromProcessor();
+    };
+    addAndMakeVisible(circleOfFifths);
+
+    circleHintLabel.setFont(juce::FontOptions(10.0f));
+    circleHintLabel.setColour(juce::Label::textColourId, Theme::textMuted);
+    circleHintLabel.setJustificationType(juce::Justification::centred);
+    addAndMakeVisible(circleHintLabel);
+
     styleLabel(bpmLabel);
     styleSlider(bpmSlider, 40.0, 240.0, 0.5);
     bpmSlider.onValueChange = [this] { pushPostProcessSettings(); };
@@ -178,9 +223,35 @@ ControlSidebarContent::ControlSidebarContent(MidMakerAudioProcessor& proc)
     refreshFromProcessor();
 }
 
+void ControlSidebarContent::updateModeVisibility()
+{
+    const bool drums = processor.isDrumMode();
+
+    const std::initializer_list<juce::Component*> melodicComps = {
+        &onsetLabel, &onsetSlider, &frameLabel, &frameSlider,
+        &minLenLabel, &minLenSlider, &rangeLabel, &minNoteBox, &maxNoteBox,
+        &pitchBendToggle, &melodiaToggle,
+        &circleOfFifths, &circleHintLabel, &scaleLabel, &rootBox, &scaleBox,
+        &detectKeyBtn, &snapScaleToggle, &transposeLabel, &transposeSlider
+    };
+    for (juce::Component* c : melodicComps)
+        c->setVisible(!drums);
+
+    const std::initializer_list<juce::Component*> drumComps = {
+        &drumSensLabel, &drumSensSlider,
+        &drumSpaceLabel, &drumSpaceSlider, &kickGainLabel, &kickGainSlider,
+        &snareGainLabel, &snareGainSlider, &hatGainLabel, &hatGainSlider,
+        &drumKickToggle, &drumSnareToggle, &drumHatToggle, &drumTomToggle, &drumCymbalToggle
+    };
+    for (juce::Component* c : drumComps)
+        c->setVisible(drums);
+}
+
 void ControlSidebarContent::paint(juce::Graphics& g)
 {
     g.fillAll(Theme::bgPanel);
+
+    const bool drums = processor.isDrumMode();
 
     auto drawCard = [&g](juce::Rectangle<int> bounds, const juce::String& title, juce::Colour accent) {
         auto rf = bounds.toFloat();
@@ -189,22 +260,26 @@ void ControlSidebarContent::paint(juce::Graphics& g)
         g.setColour(Theme::border);
         g.drawRoundedRectangle(rf, 8.0f, 1.0f);
 
-        // Accent dot + card title
         g.setColour(accent);
         g.fillEllipse(rf.getX() + 12.0f, rf.getY() + 12.0f, 7.0f, 7.0f);
         g.setColour(Theme::textPrimary);
-        g.setFont(juce::FontOptions(12.5f).withStyle("Bold"));
+        g.setFont(juce::FontOptions(12.2f).withStyle("Bold"));
         g.drawText(title, static_cast<int>(rf.getX() + 25.0f), static_cast<int>(rf.getY() + 6.0f),
                    bounds.getWidth() - 32, 20, juce::Justification::centredLeft, false);
     };
 
-    drawCard(card1Bounds, "BASIC PITCH AI", Theme::accentCyan);
-    drawCard(card2Bounds, "KEY, SCALE & QUANTIZE", Theme::accentBlue);
+    drawCard(card1Bounds, drums ? "DRUM / PERCUSSION ENGINE" : "BASIC PITCH AI",
+             drums ? Theme::accentAmber : Theme::accentCyan);
+    drawCard(card2Bounds, drums ? "GROOVE & QUANTIZE" : "CIRCLE OF 5THS & QUANTIZE",
+             Theme::accentBlue);
     drawCard(card3Bounds, "LIVE MIDI OUT (REAL-TIME)", Theme::accentGreen);
 }
 
 void ControlSidebarContent::resized()
 {
+    updateModeVisibility();
+
+    const bool drums = processor.isDrumMode();
     const int pad = 10;
     const int w = getWidth() - pad * 2;
     int y = pad;
@@ -216,35 +291,77 @@ void ControlSidebarContent::resized()
         cy += 26;
     };
 
-    // --- Card 1: Basic Pitch AI ---
+    // --- Card 1: Basic Pitch AI OR Drum / Percussion Engine ---
     const int c1Top = y;
     int cy = c1Top + 32;
     const int ix = pad + 10;
     const int iw = w - 20;
 
-    layoutSliderRow(onsetLabel, onsetSlider, ix, iw, cy);
-    layoutSliderRow(frameLabel, frameSlider, ix, iw, cy);
-    layoutSliderRow(minLenLabel, minLenSlider, ix, iw, cy);
+    if (!drums)
+    {
+        layoutSliderRow(onsetLabel, onsetSlider, ix, iw, cy);
+        layoutSliderRow(frameLabel, frameSlider, ix, iw, cy);
+        layoutSliderRow(minLenLabel, minLenSlider, ix, iw, cy);
 
-    rangeLabel.setBounds(ix, cy, iw, 16);
-    cy += 18;
-    minNoteBox.setBounds(ix, cy, (iw - 8) / 2, 24);
-    maxNoteBox.setBounds(ix + (iw - 8) / 2 + 8, cy, (iw - 8) / 2, 24);
-    cy += 30;
+        rangeLabel.setBounds(ix, cy, iw, 16);
+        cy += 18;
+        minNoteBox.setBounds(ix, cy, (iw - 8) / 2, 24);
+        maxNoteBox.setBounds(ix + (iw - 8) / 2 + 8, cy, (iw - 8) / 2, 24);
+        cy += 30;
 
-    pitchBendToggle.setBounds(ix, cy, iw, 22);
-    cy += 24;
-    melodiaToggle.setBounds(ix, cy, iw, 22);
-    cy += 26;
+        pitchBendToggle.setBounds(ix, cy, iw, 22);
+        cy += 24;
+        melodiaToggle.setBounds(ix, cy, iw, 22);
+        cy += 26;
+    }
+    else
+    {
+        layoutSliderRow(drumSensLabel, drumSensSlider, ix, iw, cy);
+        layoutSliderRow(drumSpaceLabel, drumSpaceSlider, ix, iw, cy);
+        layoutSliderRow(kickGainLabel, kickGainSlider, ix, iw, cy);
+        layoutSliderRow(snareGainLabel, snareGainSlider, ix, iw, cy);
+        layoutSliderRow(hatGainLabel, hatGainSlider, ix, iw, cy);
+
+        const int halfW = (iw - 6) / 2;
+        drumKickToggle.setBounds(ix, cy, halfW, 22);
+        drumSnareToggle.setBounds(ix + halfW + 6, cy, halfW, 22);
+        cy += 24;
+        drumHatToggle.setBounds(ix, cy, halfW, 22);
+        drumTomToggle.setBounds(ix + halfW + 6, cy, halfW, 22);
+        cy += 24;
+        drumCymbalToggle.setBounds(ix, cy, iw, 22);
+        cy += 26;
+    }
+
     resetEditsBtn.setBounds(ix, cy, iw, 24);
     cy += 34;
 
     card1Bounds = { pad, c1Top, w, cy - c1Top };
     y = card1Bounds.getBottom() + 10;
 
-    // --- Card 2: Key, Scale & Quantize ---
+    // --- Card 2: Circle of 5ths, Key, Scale & Quantize ---
     const int c2Top = y;
     cy = c2Top + 32;
+
+    if (!drums)
+    {
+        const int wheelSize = std::clamp(iw, 180, 232);
+        circleOfFifths.setBounds(ix + (iw - wheelSize) / 2, cy, wheelSize, wheelSize);
+        cy += wheelSize + 2;
+        circleHintLabel.setBounds(ix, cy, iw, 14);
+        cy += 18;
+
+        scaleLabel.setBounds(ix, cy, iw, 16);
+        cy += 18;
+        rootBox.setBounds(ix, cy, 62, 24);
+        scaleBox.setBounds(ix + 68, cy, iw - 68, 24);
+        cy += 30;
+
+        detectKeyBtn.setBounds(ix, cy, iw, 26);
+        cy += 30;
+        snapScaleToggle.setBounds(ix, cy, iw, 22);
+        cy += 26;
+    }
 
     bpmLabel.setBounds(ix, cy, iw - 92, 16);
     syncBpmToggle.setBounds(ix + iw - 92, cy - 2, 92, 20);
@@ -258,18 +375,9 @@ void ControlSidebarContent::resized()
     cy += 28;
     layoutSliderRow(quantStrLabel, quantStrSlider, ix, iw, cy);
 
-    scaleLabel.setBounds(ix, cy, iw, 16);
-    cy += 18;
-    rootBox.setBounds(ix, cy, 62, 24);
-    scaleBox.setBounds(ix + 68, cy, iw - 68, 24);
-    cy += 30;
+    if (!drums)
+        layoutSliderRow(transposeLabel, transposeSlider, ix, iw, cy);
 
-    detectKeyBtn.setBounds(ix, cy, iw, 26);
-    cy += 30;
-    snapScaleToggle.setBounds(ix, cy, iw, 22);
-    cy += 26;
-
-    layoutSliderRow(transposeLabel, transposeSlider, ix, iw, cy);
     applyPostBtn.setBounds(ix, cy, iw, 24);
     cy += 34;
 
@@ -316,6 +424,25 @@ void ControlSidebarContent::pushTranscriptionSettings()
     processor.setTranscriptionSettings(s, true);
 }
 
+void ControlSidebarContent::pushDrumSettings()
+{
+    if (updatingFromProcessor)
+        return;
+
+    DrumSettings ds = processor.getDrumSettings();
+    ds.sensitivity = static_cast<float>(drumSensSlider.getValue());
+    ds.minSpacingMs = static_cast<float>(drumSpaceSlider.getValue());
+    ds.kickGain = static_cast<float>(kickGainSlider.getValue());
+    ds.snareGain = static_cast<float>(snareGainSlider.getValue());
+    ds.hatGain = static_cast<float>(hatGainSlider.getValue());
+    ds.detectKick = drumKickToggle.getToggleState();
+    ds.detectSnare = drumSnareToggle.getToggleState();
+    ds.detectHats = drumHatToggle.getToggleState();
+    ds.detectToms = drumTomToggle.getToggleState();
+    ds.detectCymbals = drumCymbalToggle.getToggleState();
+    processor.setDrumSettings(ds, true);
+}
+
 void ControlSidebarContent::pushPostProcessSettings()
 {
     if (updatingFromProcessor)
@@ -334,12 +461,12 @@ void ControlSidebarContent::pushPostProcessSettings()
     bpmSlider.setEnabled(!pp.syncToHostBpm);
     processor.setPostProcessSettings(pp, true);
 
-    // Mirror key/scale snap to Live MIDI tracker too
     LiveMidiSettings ls = processor.getLiveMidiSettings();
     ls.snapToScale = pp.snapToScale;
     ls.scaleRoot = pp.scaleRoot;
     ls.scaleType = pp.scaleType;
     processor.setLiveMidiSettings(ls);
+    circleOfFifths.repaint();
 }
 
 void ControlSidebarContent::pushLiveSettings()
@@ -369,6 +496,18 @@ void ControlSidebarContent::refreshFromProcessor()
     pitchBendToggle.setToggleState(ts.includePitchBends, juce::dontSendNotification);
     melodiaToggle.setToggleState(ts.melodiaTrick, juce::dontSendNotification);
 
+    const auto ds = processor.getDrumSettings();
+    drumSensSlider.setValue(ds.sensitivity, juce::dontSendNotification);
+    drumSpaceSlider.setValue(ds.minSpacingMs, juce::dontSendNotification);
+    kickGainSlider.setValue(ds.kickGain, juce::dontSendNotification);
+    snareGainSlider.setValue(ds.snareGain, juce::dontSendNotification);
+    hatGainSlider.setValue(ds.hatGain, juce::dontSendNotification);
+    drumKickToggle.setToggleState(ds.detectKick, juce::dontSendNotification);
+    drumSnareToggle.setToggleState(ds.detectSnare, juce::dontSendNotification);
+    drumHatToggle.setToggleState(ds.detectHats, juce::dontSendNotification);
+    drumTomToggle.setToggleState(ds.detectToms, juce::dontSendNotification);
+    drumCymbalToggle.setToggleState(ds.detectCymbals, juce::dontSendNotification);
+
     const auto pp = processor.getPostProcessSettings();
     bpmSlider.setValue(pp.syncToHostBpm ? processor.getHostBpm() : pp.bpm, juce::dontSendNotification);
     bpmSlider.setEnabled(!pp.syncToHostBpm);
@@ -388,12 +527,24 @@ void ControlSidebarContent::refreshFromProcessor()
     liveStabSlider.setValue(ls.stabilityFrames, juce::dontSendNotification);
 
     updatingFromProcessor = false;
+
+    const bool curDrums = processor.isDrumMode();
+    if (curDrums != lastDrumMode)
+    {
+        lastDrumMode = curDrums;
+        resized();
+        repaint();
+    }
+
+    circleOfFifths.repaint();
     liveTuner.repaint();
 }
 
 void ControlSidebarContent::refreshLiveMeter()
 {
     liveTuner.repaint();
+    if (!processor.isDrumMode())
+        circleOfFifths.repaint();
 }
 
 //==============================================================================
@@ -416,7 +567,7 @@ void ControlSidebar::resized()
 {
     auto area = getLocalBounds().withTrimmedLeft(1);
     viewport.setBounds(area);
-    const int contentW = std::max(200, area.getWidth() - viewport.getScrollBarThickness());
+    const int contentW = std::max(210, area.getWidth() - viewport.getScrollBarThickness());
     content.setSize(contentW, std::max(content.getHeight(), area.getHeight()));
     content.resized();
 }

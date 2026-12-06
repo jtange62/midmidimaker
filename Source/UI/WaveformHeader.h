@@ -33,7 +33,7 @@ private:
     MidMakerAudioProcessor& processor;
     double pxPerSec = 140.0;
     double scrollSec = 0.0;
-    int gutterWidth = 64;
+    int gutterWidth = 76;
     std::vector<std::pair<float, float>> cachedPeaks;
     double cachedAudioDur = 0.0;
     bool isScrubbing = false;

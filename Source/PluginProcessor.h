@@ -3,6 +3,7 @@
 #include "Model/NoteEvent.h"
 #include "Model/MusicTheory.h"
 #include "Engine/BasicPitchEngine.h"
+#include "Engine/DrumEngine.h"
 #include "Engine/RealtimePitchTracker.h"
 #include "Engine/PreviewSynth.h"
 
@@ -58,6 +59,11 @@ public:
     double getRecordedDurationSec() const noexcept;
     void drainRecordingFifo(); // Called periodically from UI timer to move recorded audio off FIFO
 
+    // --- Analysis Mode (Melodic Basic Pitch AI vs Drum / Percussion) ---
+    AnalysisMode getAnalysisMode() const noexcept { return analysisMode.load(std::memory_order_relaxed); }
+    void setAnalysisMode(AnalysisMode mode, bool reanalyzeIfLoaded = true);
+    bool isDrumMode() const noexcept { return getAnalysisMode() == AnalysisMode::Drums; }
+
     // --- Transcription & Settings ---
     void startTranscription();
     void cancelTranscription();
@@ -70,6 +76,9 @@ public:
     TranscriptionSettings getTranscriptionSettings() const;
     void setTranscriptionSettings(const TranscriptionSettings& s, bool redecodeImmediately = true);
 
+    DrumSettings getDrumSettings() const;
+    void setDrumSettings(const DrumSettings& s, bool redecodeImmediately = true);
+
     PostProcessSettings getPostProcessSettings() const;
     void setPostProcessSettings(const PostProcessSettings& s, bool reapplyImmediately = true);
     void applyPostProcessingToEditedNotes();
@@ -79,6 +88,11 @@ public:
 
     DetectedKey getDetectedKey() const;
     DetectedKey autoDetectAndApplyKey(bool enableSnap = true);
+
+    // --- Chords & Circle of 5ths helpers ---
+    std::vector<ChordEvent> getDetectedChords() const;
+    void auditionChord(int rootPitchClass, bool isMinor, float velocity = 0.72f);
+    void insertChordAtPlayhead(int rootPitchClass, bool isMinor);
 
     // --- Notes & Undo/Redo ---
     std::vector<NoteEvent> getNotes() const;
@@ -143,6 +157,7 @@ private:
 
     void handleAsyncUpdate() override;
     void redecodeNotesInternal();
+    void updateChordsInternal();
     void publishPlaybackSnapshot();
     void stopAllPlaybackNotes();
 
@@ -161,10 +176,14 @@ private:
     juce::String statusText { "Drop audio or hit Record to transcribe" };
 
     BasicPitchPosteriors cachedPosteriors;
+    DrumFeatures cachedDrumFeatures;
+    std::atomic<AnalysisMode> analysisMode { AnalysisMode::Melodic };
     TranscriptionSettings transcriptionSettings;
+    DrumSettings drumSettings;
     PostProcessSettings postProcessSettings;
     LiveMidiSettings liveMidiSettings;
     DetectedKey detectedKey;
+    std::vector<ChordEvent> detectedChords;
 
     std::vector<NoteEvent> rawDecodedNotes;
     std::vector<NoteEvent> currentNotes;
@@ -180,6 +199,7 @@ private:
         double audioSampleRate = 44100.0;
         std::shared_ptr<const std::vector<NoteEvent>> notes;
         LiveMidiSettings liveSettings;
+        bool isDrumMode = false;
     };
     juce::SpinLock snapshotLock;
     PlaybackSnapshot activeSnapshot;
