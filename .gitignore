@@ -1,0 +1,8 @@
+build/
+out/
+.vs/
+*.user
+*.suo
+third_party/
+!third_party/.keep
+CMakeUserPresets.json

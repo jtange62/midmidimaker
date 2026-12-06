@@ -1,0 +1,231 @@
+#include "TopToolbar.h"
+
+namespace midmaker
+{
+
+//==============================================================================
+MidiDragChip::MidiDragChip(MidMakerAudioProcessor& proc)
+    : processor(proc)
+{
+    setMouseCursor(juce::MouseCursor::DraggingHandCursor);
+    setTooltip("Drag directly onto a DAW MIDI track or desktop folder!");
+}
+
+void MidiDragChip::paint(juce::Graphics& g)
+{
+    auto b = getLocalBounds().toFloat().reduced(0.5f);
+    const bool hasNotes = !processor.getNotes().empty();
+
+    juce::ColourGradient grad(
+        hasNotes ? Theme::accentBlue.withAlpha(hovered ? 0.95f : 0.80f) : Theme::bgCard,
+        b.getX(), b.getY(),
+        hasNotes ? Theme::accentPurple.withAlpha(hovered ? 0.95f : 0.80f) : Theme::bgCard,
+        b.getRight(), b.getBottom(),
+        false);
+    g.setGradientFill(grad);
+    g.fillRoundedRectangle(b, 6.0f);
+
+    g.setColour(hasNotes ? Theme::accentCyan.withAlpha(0.7f) : Theme::border);
+    g.drawRoundedRectangle(b, 6.0f, 1.0f);
+
+    // 6-dot drag grip icon
+    g.setColour(hasNotes ? juce::Colours::white.withAlpha(0.9f) : Theme::textMuted);
+    const float gx = b.getX() + 10.0f;
+    const float gy = b.getCentreY() - 4.5f;
+    for (int col = 0; col < 2; ++col)
+    {
+        for (int row = 0; row < 3; ++row)
+            g.fillEllipse(gx + col * 4.5f, gy + row * 4.0f, 2.2f, 2.2f);
+    }
+
+    g.setFont(juce::FontOptions(12.5f).withStyle("Bold"));
+    g.drawText(hasNotes ? "Drag MIDI to DAW" : "No MIDI yet",
+               b.withTrimmedLeft(22.0f).withTrimmedRight(6.0f),
+               juce::Justification::centredLeft, false);
+}
+
+void MidiDragChip::mouseDrag(const juce::MouseEvent& e)
+{
+    if (draggingStarted || e.getDistanceFromDragStart() < 4)
+        return;
+
+    if (processor.getNotes().empty())
+        return;
+
+    draggingStarted = true;
+    const auto tempMid = processor.exportMidiToTempFile();
+    if (tempMid.existsAsFile())
+    {
+        juce::DragAndDropContainer::performExternalDragDropOfFiles(
+            juce::StringArray { tempMid.getFullPathName() },
+            false,
+            this);
+    }
+}
+
+//==============================================================================
+TopToolbar::TopToolbar(MidMakerAudioProcessor& proc)
+    : processor(proc), dragChip(proc)
+{
+    addAndMakeVisible(recordBtn);
+    recordBtn.setColour(juce::TextButton::buttonColourId, Theme::bgCard);
+    recordBtn.setColour(juce::TextButton::buttonOnColourId, Theme::accentRed);
+    recordBtn.onClick = [this] {
+        if (processor.isRecording())
+            processor.stopRecordingAndTranscribe();
+        else
+            processor.startRecording();
+        refreshFromProcessor();
+    };
+
+    addAndMakeVisible(openBtn);
+    openBtn.onClick = [this] {
+        if (onOpenAudioClicked)
+            onOpenAudioClicked();
+    };
+
+    addAndMakeVisible(playBtn);
+    playBtn.setColour(juce::TextButton::buttonOnColourId, Theme::accentGreen);
+    playBtn.onClick = [this] {
+        processor.setPlaying(!processor.isPlaying());
+        refreshFromProcessor();
+    };
+
+    addAndMakeVisible(loopBtn);
+    loopBtn.setClickingTogglesState(true);
+    loopBtn.setToggleState(processor.isLoopEnabled(), juce::dontSendNotification);
+    loopBtn.setColour(juce::TextButton::buttonOnColourId, Theme::accentBlue.withAlpha(0.75f));
+    loopBtn.onClick = [this] {
+        processor.setLoopEnabled(loopBtn.getToggleState());
+    };
+
+    addAndMakeVisible(undoBtn);
+    undoBtn.onClick = [this] { processor.undo(); };
+    addAndMakeVisible(redoBtn);
+    redoBtn.onClick = [this] { processor.redo(); };
+
+    mixAudioLbl.setFont(juce::FontOptions(11.5f));
+    mixAudioLbl.setColour(juce::Label::textColourId, Theme::textSecondary);
+    mixAudioLbl.setJustificationType(juce::Justification::centredRight);
+    addAndMakeVisible(mixAudioLbl);
+
+    mixSlider.setSliderStyle(juce::Slider::LinearHorizontal);
+    mixSlider.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
+    mixSlider.setRange(0.0, 1.0, 0.01);
+    mixSlider.setValue(processor.getAudioMidiMix(), juce::dontSendNotification);
+    mixSlider.setTooltip("Blend between Original Audio (left), Both (center), and MIDI Synth Preview (right)");
+    mixSlider.onValueChange = [this] {
+        processor.setAudioMidiMix(static_cast<float>(mixSlider.getValue()));
+    };
+    addAndMakeVisible(mixSlider);
+
+    mixMidiLbl.setFont(juce::FontOptions(11.5f));
+    mixMidiLbl.setColour(juce::Label::textColourId, Theme::accentCyan);
+    mixMidiLbl.setJustificationType(juce::Justification::centredLeft);
+    addAndMakeVisible(mixMidiLbl);
+
+    addAndMakeVisible(dragChip);
+
+    addAndMakeVisible(exportBtn);
+    exportBtn.setColour(juce::TextButton::buttonColourId, Theme::bgCardHover);
+    exportBtn.onClick = [this] {
+        if (onExportMidiClicked)
+            onExportMidiClicked();
+    };
+}
+
+void TopToolbar::paint(juce::Graphics& g)
+{
+    g.fillAll(Theme::bgPanel);
+
+    // Bottom hairline
+    g.setColour(Theme::border);
+    g.fillRect(0, getHeight() - 1, getWidth(), 1);
+
+    // Brand mark on left
+    const auto brandArea = juce::Rectangle<float>(14.0f, 10.0f, 152.0f, 36.0f);
+    juce::ColourGradient logoGrad(Theme::accentCyan, brandArea.getX(), brandArea.getY(),
+                                  Theme::accentBlue, brandArea.getX() + 110.0f, brandArea.getBottom(), false);
+    g.setGradientFill(logoGrad);
+    g.setFont(juce::FontOptions(19.0f).withStyle("Bold"));
+    g.drawText("MidMaker", brandArea.withHeight(20.0f), juce::Justification::centredLeft, false);
+
+    g.setColour(Theme::textMuted);
+    g.setFont(juce::FontOptions(10.5f));
+    g.drawText("BASIC PITCH AI STUDIO", brandArea.withTrimmedTop(20.0f), juce::Justification::centredLeft, false);
+
+    // Status pill / progress bar at bottom-left or under transport
+    if (cachedTranscribing)
+    {
+        const float barW = static_cast<float>(getWidth());
+        g.setColour(Theme::bgRoot);
+        g.fillRect(0.0f, static_cast<float>(getHeight() - 3), barW, 3.0f);
+        juce::ColourGradient pg(Theme::accentBlue, 0.0f, 0.0f, Theme::accentCyan, barW, 0.0f, false);
+        g.setGradientFill(pg);
+        g.fillRect(0.0f, static_cast<float>(getHeight() - 3), barW * juce::jlimit(0.05f, 1.0f, cachedProgress), 3.0f);
+    }
+}
+
+void TopToolbar::resized()
+{
+    auto area = getLocalBounds().reduced(12, 11);
+    area.removeFromLeft(162); // Brand logo space
+
+    recordBtn.setBounds(area.removeFromLeft(84));
+    area.removeFromLeft(6);
+    openBtn.setBounds(area.removeFromLeft(88));
+    area.removeFromLeft(12);
+
+    playBtn.setBounds(area.removeFromLeft(68));
+    area.removeFromLeft(6);
+    loopBtn.setBounds(area.removeFromLeft(52));
+    area.removeFromLeft(10);
+
+    undoBtn.setBounds(area.removeFromLeft(48));
+    area.removeFromLeft(4);
+    redoBtn.setBounds(area.removeFromLeft(48));
+    area.removeFromLeft(12);
+
+    // Right side export controls
+    exportBtn.setBounds(area.removeFromRight(88));
+    area.removeFromRight(8);
+    dragChip.setBounds(area.removeFromRight(138));
+    area.removeFromRight(14);
+
+    // Mix slider in remaining center space
+    if (area.getWidth() >= 140)
+    {
+        const int mixWidth = std::min(190, area.getWidth());
+        auto mixBox = area.withSizeKeepingCentre(mixWidth, area.getHeight());
+        mixAudioLbl.setBounds(mixBox.removeFromLeft(38));
+        mixMidiLbl.setBounds(mixBox.removeFromRight(34));
+        mixSlider.setBounds(mixBox.reduced(2, 0));
+    }
+}
+
+void TopToolbar::refreshFromProcessor()
+{
+    cachedTranscribing = processor.isTranscribing();
+    cachedProgress = processor.getTranscriptionProgress();
+    cachedRecording = processor.isRecording();
+    cachedRecSec = processor.getRecordedDurationSec();
+    cachedStatus = processor.getStatusText();
+
+    recordBtn.setToggleState(cachedRecording, juce::dontSendNotification);
+    recordBtn.setButtonText(cachedRecording
+        ? ("Stop " + juce::String(cachedRecSec, 1) + "s")
+        : "Record");
+
+    const bool playing = processor.isPlaying();
+    playBtn.setToggleState(playing, juce::dontSendNotification);
+    playBtn.setButtonText(playing ? "Stop" : "Play");
+
+    loopBtn.setToggleState(processor.isLoopEnabled(), juce::dontSendNotification);
+    undoBtn.setEnabled(processor.canUndo());
+    redoBtn.setEnabled(processor.canRedo());
+
+    dragChip.repaint();
+    repaint();
+}
+
+} // namespace midmaker
