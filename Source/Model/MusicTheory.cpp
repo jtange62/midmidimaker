@@ -283,6 +283,109 @@ std::vector<int> MusicTheory::buildTriadMidiNotes(int rootPitchClass, bool isMin
     return { root, root + (isMinor ? 3 : 4), root + 7 };
 }
 
+juce::String MusicTheory::describeChordQuality(const std::string& quality)
+{
+    if (quality.empty())   return "Major — bright, happy, and stable";
+    if (quality == "m")    return "Minor — darker, emotional, or melancholic";
+    if (quality == "7")    return "Dominant 7th — bluesy tension that pulls toward home";
+    if (quality == "maj7") return "Major 7th — dreamy, lush, and jazzy";
+    if (quality == "m7")   return "Minor 7th — smooth, warm, and mellow (R&B / lo-fi)";
+    if (quality == "sus2") return "Sus2 — open and airy (neither strictly happy nor sad)";
+    if (quality == "sus4") return "Sus4 — floating suspense that likes to resolve down";
+    if (quality == "dim")  return "Diminished — dramatic, spooky tension";
+    if (quality == "aug")  return "Augmented — mysterious, dreamy upward pull";
+    if (quality == "5")    return "Power chord — punchy root + 5th (rock / metal)";
+    return "Chord";
+}
+
+juce::String MusicTheory::chordNotesSummary(int rootPitchClass, const std::string& quality)
+{
+    const int r = ((rootPitchClass % 12) + 12) % 12;
+    std::vector<int> intervals;
+    if (quality.empty())        intervals = { 0, 4, 7 };
+    else if (quality == "m")    intervals = { 0, 3, 7 };
+    else if (quality == "7")    intervals = { 0, 4, 7, 10 };
+    else if (quality == "maj7") intervals = { 0, 4, 7, 11 };
+    else if (quality == "m7")   intervals = { 0, 3, 7, 10 };
+    else if (quality == "sus2") intervals = { 0, 2, 7 };
+    else if (quality == "sus4") intervals = { 0, 5, 7 };
+    else if (quality == "dim")  intervals = { 0, 3, 6 };
+    else if (quality == "aug")  intervals = { 0, 4, 8 };
+    else if (quality == "5")    intervals = { 0, 7 };
+    else                        intervals = { 0, 4, 7 };
+
+    juce::StringArray names;
+    for (int iv : intervals)
+        names.add(pitchClassName(r + iv));
+    return names.joinIntoString(" - ");
+}
+
+juce::String MusicTheory::describeChordRoleInKey(int chordRoot, bool chordIsMinor, int keyRoot, ScaleType keyScale)
+{
+    const bool minorKey = (keyScale == ScaleType::Minor || keyScale == ScaleType::HarmonicMinor
+                           || keyScale == ScaleType::Dorian || keyScale == ScaleType::Phrygian
+                           || keyScale == ScaleType::PentatonicMinor || keyScale == ScaleType::Blues);
+    const int keyMajRoot = minorKey ? relativeMajorRoot(keyRoot) : (((keyRoot % 12) + 12) % 12);
+    const int relToMaj = (((chordRoot - keyMajRoot) % 12) + 12) % 12;
+    const juce::String homeName = pitchClassName(keyRoot) + (minorKey ? " Minor" : " Major");
+
+    if (chordRoot == (((keyRoot % 12) + 12) % 12) && chordIsMinor == minorKey)
+        return "HOME CHORD (Tonic): Feels settled and complete — great place to start or finish a phrase.";
+
+    if (!chordIsMinor && relToMaj == 7)
+        return "TENSION CHORD (V / Dominant): Pulls strongly back to " + homeName + " — classic turnaround!";
+
+    if (!chordIsMinor && relToMaj == 5)
+        return "LIFT CHORD (IV / Subdominant): Opens the song up with warmth — sounds great before V or back to Home.";
+
+    if (!minorKey && chordIsMinor && relToMaj == 9)
+        return "RELATIVE MINOR (vi): Uses the exact same notes as " + homeName + ", just with a sadder, deeper mood.";
+
+    if (minorKey && !chordIsMinor && relToMaj == 0)
+        return "RELATIVE MAJOR (III): Uses the exact same notes as " + homeName + ", lifting the mood bright and hopeful.";
+
+    if (chordIsMinor && relToMaj == 2)
+        return "STEPPING-STONE (ii): Smooth, thoughtful chord that naturally leads into V (classic ii -> V -> I).";
+
+    if (chordIsMinor && relToMaj == 4)
+        return "BRIDGE CHORD (iii): Bittersweet, dreamy color that connects nicely into vi or IV.";
+
+    return "OUTSIDE " + homeName.toUpperCase() + " (Borrowed): Adds spicy, unexpected emotion or sets up a key change.";
+}
+
+juce::String MusicTheory::describeScale(ScaleType scale)
+{
+    switch (scale)
+    {
+        case ScaleType::Chromatic:       return "All 12 notes allowed (no scale restriction).";
+        case ScaleType::Major:           return "Bright, happy, and classic pop/folk sound (do-re-mi).";
+        case ScaleType::Minor:           return "Emotional, dark, or cinematic sound (most pop/hip-hop/rock).";
+        case ScaleType::Dorian:          return "Cool, groovy minor with a brighter 6th (funk, neo-soul, Santana).";
+        case ScaleType::Phrygian:        return "Exotic, tense Spanish / trap / metal minor flavor.";
+        case ScaleType::Lydian:          return "Floating, magical movie-soundtrack major sound.";
+        case ScaleType::Mixolydian:      return "Upbeat rock/blues major with a relaxed flat 7th.";
+        case ScaleType::PentatonicMajor: return "5-note major scale — almost impossible to hit a wrong note!";
+        case ScaleType::PentatonicMinor: return "5-note minor scale — go-to for guitar solos, R&B, and hip-hop.";
+        case ScaleType::Blues:           return "Minor pentatonic + the gritty 'blue note' for soulful bends.";
+        case ScaleType::HarmonicMinor:   return "Dramatic classical / neoclassical minor with strong pull to home.";
+    }
+    return {};
+}
+
+juce::String MusicTheory::describeChordEvent(const ChordEvent& chord, int keyRoot, ScaleType keyScale)
+{
+    juce::String tip = juce::String(chord.label);
+    if (!chord.roman.empty())
+        tip += " (" + juce::String(chord.roman) + ")";
+    tip += "  |  Notes: " + chordNotesSummary(chord.root, chord.quality);
+    tip += "\n" + describeChordQuality(chord.quality) + ".";
+    if (chord.bassPitchClass >= 0)
+        tip += " Played with " + pitchClassName(chord.bassPitchClass) + " as the lowest bass note.";
+    tip += "\n" + describeChordRoleInKey(chord.root, chord.isMinor, keyRoot, keyScale);
+    tip += "  (Click pill to hear!)";
+    return tip;
+}
+
 //==============================================================================
 DetectedKey MusicTheory::detectKey(const std::vector<NoteEvent>& notes)
 {

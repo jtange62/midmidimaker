@@ -8,15 +8,38 @@
 namespace midmaker
 {
 
-class LiveTunerMeter : public juce::Component
+class LiveTunerMeter : public juce::Component,
+                       public juce::SettableTooltipClient
 {
 public:
-    explicit LiveTunerMeter(MidMakerAudioProcessor& proc) : processor(proc) {}
+    explicit LiveTunerMeter(MidMakerAudioProcessor& proc) : processor(proc)
+    {
+        setTooltip("Live Pitch Tuner: Shows the note you're singing or playing right now.\n"
+                   "The dot shows tuning in 'cents' (100 cents = 1 piano key): center green = in tune, left = flat (low), right = sharp (high).");
+    }
 
     void paint(juce::Graphics& g) override;
 
 private:
     MidMakerAudioProcessor& processor;
+};
+
+// Live plain-English Music Theory Tip Box right beneath the Circle of 5ths
+class TheoryGuideBox : public juce::Component
+{
+public:
+    void setTip(const juce::String& newTitle, const juce::String& newBody)
+    {
+        title = newTitle;
+        body = newBody;
+        repaint();
+    }
+
+    void paint(juce::Graphics& g) override;
+
+private:
+    juce::String title;
+    juce::String body;
 };
 
 class ControlSidebarContent : public juce::Component
@@ -74,7 +97,7 @@ private:
 
     // --- Section 2: Circle of 5ths, Key, Scale & Quantize ---
     CircleOfFifthsComponent circleOfFifths;
-    juce::Label circleHintLabel { {}, "Click: Key  |  Dbl-Click: Insert Chord" };
+    TheoryGuideBox theoryGuideBox;
 
     juce::Label bpmLabel { {}, "Tempo (BPM)" };
     juce::Slider bpmSlider;

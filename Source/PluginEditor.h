@@ -45,12 +45,14 @@ private:
     WaveformHeader waveformHeader;
     PianoRollComponent pianoRoll;
     ControlSidebar sidebar;
+    juce::TooltipWindow tooltipWindow { this, 320 };
 
     std::unique_ptr<juce::FileChooser> fileChooser;
     bool fileDragActive = false;
     bool wasTranscribing = false;
     double lastLoadedAudioDur = -1.0;
     double lastPaintedPlayheadSec = -1.0;
+    juce::String liveFooterTip;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(MidMakerAudioProcessorEditor)
 };

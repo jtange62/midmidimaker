@@ -8,6 +8,7 @@ namespace midmaker
 WaveformHeader::WaveformHeader(MidMakerAudioProcessor& proc)
     : processor(proc)
 {
+    setTooltip("Audio Waveform: Click or drag anywhere to scrub & audition. Hold Shift + drag to select a loop range. Drop any audio file here to transcribe!");
 }
 
 void WaveformHeader::setTimeView(double pixelsPerSec, double scrollOffsetSec, int leftGutterPx)

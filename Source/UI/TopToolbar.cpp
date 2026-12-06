@@ -84,6 +84,7 @@ TopToolbar::TopToolbar(MidMakerAudioProcessor& proc)
     };
 
     addAndMakeVisible(recordBtn);
+    recordBtn.setTooltip("Record live audio from your mic or DAW track; click Stop to transcribe automatically.");
     recordBtn.setColour(juce::TextButton::buttonColourId, Theme::bgCard);
     recordBtn.setColour(juce::TextButton::buttonOnColourId, Theme::accentRed);
     recordBtn.onClick = [this] {
@@ -95,12 +96,14 @@ TopToolbar::TopToolbar(MidMakerAudioProcessor& proc)
     };
 
     addAndMakeVisible(openBtn);
+    openBtn.setTooltip("Open an audio file (WAV, MP3, FLAC, OGG, M4A, AIFF) to convert into editable MIDI.");
     openBtn.onClick = [this] {
         if (onOpenAudioClicked)
             onOpenAudioClicked();
     };
 
     addAndMakeVisible(playBtn);
+    playBtn.setTooltip("Play / Stop synchronized audio & MIDI preview (Shortcut: Spacebar).");
     playBtn.setColour(juce::TextButton::buttonOnColourId, Theme::accentGreen);
     playBtn.onClick = [this] {
         processor.setPlaying(!processor.isPlaying());
@@ -108,6 +111,7 @@ TopToolbar::TopToolbar(MidMakerAudioProcessor& proc)
     };
 
     addAndMakeVisible(loopBtn);
+    loopBtn.setTooltip("Loop Playback: Repeats the song (or hold Shift + drag on the waveform to loop a specific section).");
     loopBtn.setClickingTogglesState(true);
     loopBtn.setToggleState(processor.isLoopEnabled(), juce::dontSendNotification);
     loopBtn.setColour(juce::TextButton::buttonOnColourId, Theme::accentBlue.withAlpha(0.75f));
@@ -116,8 +120,10 @@ TopToolbar::TopToolbar(MidMakerAudioProcessor& proc)
     };
 
     addAndMakeVisible(undoBtn);
+    undoBtn.setTooltip("Undo last note edit (Ctrl+Z).");
     undoBtn.onClick = [this] { processor.undo(); };
     addAndMakeVisible(redoBtn);
+    redoBtn.setTooltip("Redo note edit (Ctrl+Y).");
     redoBtn.onClick = [this] { processor.redo(); };
 
     mixAudioLbl.setFont(juce::FontOptions(11.5f));
@@ -129,7 +135,7 @@ TopToolbar::TopToolbar(MidMakerAudioProcessor& proc)
     mixSlider.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
     mixSlider.setRange(0.0, 1.0, 0.01);
     mixSlider.setValue(processor.getAudioMidiMix(), juce::dontSendNotification);
-    mixSlider.setTooltip("Blend between Original Audio (left), Both (center), and MIDI Synth Preview (right)");
+    mixSlider.setTooltip("Audio / MIDI Mix: Left = hear original audio only, Center = hear both together to check accuracy, Right = hear transcribed MIDI synth/drums only.");
     mixSlider.onValueChange = [this] {
         processor.setAudioMidiMix(static_cast<float>(mixSlider.getValue()));
     };
@@ -143,6 +149,7 @@ TopToolbar::TopToolbar(MidMakerAudioProcessor& proc)
     addAndMakeVisible(dragChip);
 
     addAndMakeVisible(exportBtn);
+    exportBtn.setTooltip("Save a standard .mid file (includes chord markers in Melodic mode, or GM Channel 10 in Drum mode).");
     exportBtn.setColour(juce::TextButton::buttonColourId, Theme::bgCardHover);
     exportBtn.onClick = [this] {
         if (onExportMidiClicked)

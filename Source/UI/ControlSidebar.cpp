@@ -60,6 +60,43 @@ void LiveTunerMeter::paint(juce::Graphics& g)
 }
 
 //==============================================================================
+void TheoryGuideBox::paint(juce::Graphics& g)
+{
+    const auto b = getLocalBounds().toFloat();
+    g.setColour(Theme::bgRoot);
+    g.fillRoundedRectangle(b, 6.0f);
+    g.setColour(title.isNotEmpty() ? Theme::accentCyan.withAlpha(0.55f) : Theme::border);
+    g.drawRoundedRectangle(b, 6.0f, 1.0f);
+
+    auto inner = b.reduced(8.0f, 5.0f);
+    if (title.isNotEmpty())
+    {
+        g.setColour(Theme::accentCyan);
+        g.setFont(juce::FontOptions(11.0f).withStyle("Bold"));
+        g.drawText(title, inner.removeFromTop(15.0f), juce::Justification::centredLeft, true);
+
+        juce::AttributedString as;
+        as.append(body, juce::FontOptions(10.5f), Theme::textSecondary);
+        juce::TextLayout tl;
+        tl.createLayout(as, inner.getWidth());
+        tl.draw(g, inner);
+    }
+    else
+    {
+        g.setColour(Theme::textPrimary);
+        g.setFont(juce::FontOptions(10.8f).withStyle("Bold"));
+        g.drawText("Music Theory Guide  (Hover wheel!)", inner.removeFromTop(15.0f), juce::Justification::centredLeft, true);
+
+        juce::AttributedString as;
+        as.append("Blue = chords that fit your song's key. Gold = playing now. Click a wedge to set key; double-click to drop a chord in.",
+                  juce::FontOptions(10.3f), Theme::textSecondary);
+        juce::TextLayout tl;
+        tl.createLayout(as, inner.getWidth());
+        tl.draw(g, inner);
+    }
+}
+
+//==============================================================================
 ControlSidebarContent::ControlSidebarContent(MidMakerAudioProcessor& proc)
     : processor(proc), circleOfFifths(proc), liveTuner(proc)
 {
@@ -81,14 +118,17 @@ ControlSidebarContent::ControlSidebarContent(MidMakerAudioProcessor& proc)
     // --- Section 1A: Basic Pitch AI ---
     styleLabel(onsetLabel);
     styleSlider(onsetSlider, 0.05, 0.95, 0.01);
+    onsetSlider.setTooltip("Note Attack Sensitivity: Lower = catches softer/quieter notes (may add extra notes). Higher = only keeps strong, clear attacks.");
     onsetSlider.onValueChange = [this] { pushTranscriptionSettings(); };
 
     styleLabel(frameLabel);
     styleSlider(frameSlider, 0.05, 0.95, 0.01);
+    frameSlider.setTooltip("Note Sustain / Split: Controls how long notes hold before ending. Lower = longer sustained notes; Higher = tighter, shorter notes.");
     frameSlider.onValueChange = [this] { pushTranscriptionSettings(); };
 
     styleLabel(minLenLabel);
     styleSlider(minLenSlider, 30.0, 600.0, 5.0, " ms");
+    minLenSlider.setTooltip("Minimum Note Length: Ignores tiny accidental blips shorter than this duration (in milliseconds). Raise to clean up messy transcriptions.");
     minLenSlider.onValueChange = [this] { pushTranscriptionSettings(); };
 
     styleLabel(rangeLabel);
@@ -97,11 +137,15 @@ ControlSidebarContent::ControlSidebarContent(MidMakerAudioProcessor& proc)
         minNoteBox.addItem(MusicTheory::midiNoteName(m), m);
         maxNoteBox.addItem(MusicTheory::midiNoteName(m), m);
     }
+    minNoteBox.setTooltip("Lowest Pitch: Ignores notes lower than this piano key (useful to filter out bass rumble when transcribing vocals or guitar).");
+    maxNoteBox.setTooltip("Highest Pitch: Ignores notes higher than this piano key (useful to filter out cymbals/overtones when transcribing bass).");
     minNoteBox.onChange = [this] { pushTranscriptionSettings(); };
     maxNoteBox.onChange = [this] { pushTranscriptionSettings(); };
     addAndMakeVisible(minNoteBox);
     addAndMakeVisible(maxNoteBox);
 
+    pitchBendToggle.setTooltip("Extract Pitch Bends: Captures smooth pitch slides like guitar string bends and vocal vibrato into your MIDI output.");
+    melodiaToggle.setTooltip("Sustain Recovery: Recovers smooth, gently faded-in notes (like strings, pads, or humming) that don't have a sharp percussive start.");
     pitchBendToggle.onClick = [this] { pushTranscriptionSettings(); };
     melodiaToggle.onClick = [this] { pushTranscriptionSettings(); };
     addAndMakeVisible(pitchBendToggle);
@@ -110,22 +154,27 @@ ControlSidebarContent::ControlSidebarContent(MidMakerAudioProcessor& proc)
     // --- Section 1B: Drum / Percussion Engine ---
     styleLabel(drumSensLabel);
     styleSlider(drumSensSlider, 0.10, 0.95, 0.01);
+    drumSensSlider.setTooltip("Transient Sensitivity: Higher catches subtle ghost notes and soft hi-hats; Lower keeps only the main loud drum hits.");
     drumSensSlider.onValueChange = [this] { pushDrumSettings(); };
 
     styleLabel(drumSpaceLabel);
     styleSlider(drumSpaceSlider, 25.0, 200.0, 5.0, " ms");
+    drumSpaceSlider.setTooltip("Min Hit Spacing: Prevents one drum hit from double-triggering. Lower (~40ms) catches fast hi-hat rolls; Higher (~100ms) keeps grooves clean.");
     drumSpaceSlider.onValueChange = [this] { pushDrumSettings(); };
 
     styleLabel(kickGainLabel);
     styleSlider(kickGainSlider, 0.25, 1.80, 0.05);
+    kickGainSlider.setTooltip("Kick Bias: Boosts or reduces sensitivity for the low bass drum (30-135 Hz -> GM MIDI Kick C1).");
     kickGainSlider.onValueChange = [this] { pushDrumSettings(); };
 
     styleLabel(snareGainLabel);
     styleSlider(snareGainSlider, 0.25, 1.80, 0.05);
+    snareGainSlider.setTooltip("Snare Bias: Boosts or reduces sensitivity for the snare backbeat crack (GM MIDI Snare D1).");
     snareGainSlider.onValueChange = [this] { pushDrumSettings(); };
 
     styleLabel(hatGainLabel);
     styleSlider(hatGainSlider, 0.25, 1.80, 0.05);
+    hatGainSlider.setTooltip("Hi-Hat Bias: Boosts or reduces sensitivity for crisp high-frequency hats & cymbals (6.5-16 kHz).");
     hatGainSlider.onValueChange = [this] { pushDrumSettings(); };
 
     drumKickToggle.setColour(juce::ToggleButton::tickColourId, Theme::accentRed);
@@ -134,12 +183,19 @@ ControlSidebarContent::ControlSidebarContent(MidMakerAudioProcessor& proc)
     drumTomToggle.setColour(juce::ToggleButton::tickColourId, Theme::accentPurple);
     drumCymbalToggle.setColour(juce::ToggleButton::tickColourId, Theme::accentGreen);
 
+    drumKickToggle.setTooltip("Include Kick (low punchy bass drum, MIDI 36) in drum transcription.");
+    drumSnareToggle.setTooltip("Include Snare (main crisp backbeat drum, MIDI 38) in drum transcription.");
+    drumHatToggle.setTooltip("Include Closed & Open Hi-Hats (rhythmic ticking/sizzle, MIDI 42 & 46).");
+    drumTomToggle.setTooltip("Include Low & High Toms (pitched drum fills, MIDI 45 & 48).");
+    drumCymbalToggle.setTooltip("Include Crash & Ride Cymbals (long shimmering accents, MIDI 49 & 51).");
+
     for (auto* tb : { &drumKickToggle, &drumSnareToggle, &drumHatToggle, &drumTomToggle, &drumCymbalToggle })
     {
         tb->onClick = [this] { pushDrumSettings(); };
         addAndMakeVisible(*tb);
     }
 
+    resetEditsBtn.setTooltip("Undo all manual piano-roll edits and return to the clean AI transcription.");
     resetEditsBtn.onClick = [this] { processor.resetEditsToRawDecoded(); };
     addAndMakeVisible(resetEditsBtn);
 
@@ -151,27 +207,30 @@ ControlSidebarContent::ControlSidebarContent(MidMakerAudioProcessor& proc)
         processor.setPostProcessSettings(pp, true);
         refreshFromProcessor();
     };
+    circleOfFifths.onHoverInfoChanged = [this](const juce::String& title, const juce::String& detail) {
+        theoryGuideBox.setTip(title, detail);
+    };
     addAndMakeVisible(circleOfFifths);
-
-    circleHintLabel.setFont(juce::FontOptions(10.0f));
-    circleHintLabel.setColour(juce::Label::textColourId, Theme::textMuted);
-    circleHintLabel.setJustificationType(juce::Justification::centred);
-    addAndMakeVisible(circleHintLabel);
+    addAndMakeVisible(theoryGuideBox);
 
     styleLabel(bpmLabel);
     styleSlider(bpmSlider, 40.0, 240.0, 0.5);
+    bpmSlider.setTooltip("Tempo (BPM = Beats Per Minute): Controls the speed of the grid lines and MIDI export tempo (120 BPM = standard pop/house).");
     bpmSlider.onValueChange = [this] { pushPostProcessSettings(); };
+    syncBpmToggle.setTooltip("Sync Host: Automatically matches your DAW's project tempo (turn off to set a custom BPM).");
     syncBpmToggle.onClick = [this] { pushPostProcessSettings(); };
     addAndMakeVisible(syncBpmToggle);
 
     styleLabel(quantLabel);
     for (int i = 0; i <= static_cast<int>(QuantizeGrid::SixteenthTriplet); ++i)
         quantGridBox.addItem(MusicTheory::quantizeGridName(static_cast<QuantizeGrid>(i)), i + 1);
+    quantGridBox.setTooltip("Quantize Grid: Snaps loose human timing neatly onto the beat! 1/4 = slow pulse, 1/8 = classic groove, 1/16 = tight modern pop/hip-hop/EDM, 'T' = triplet swing feel.");
     quantGridBox.onChange = [this] { pushPostProcessSettings(); };
     addAndMakeVisible(quantGridBox);
 
     styleLabel(quantStrLabel);
     styleSlider(quantStrSlider, 0.0, 100.0, 1.0, "%");
+    quantStrSlider.setTooltip("Quantize Strength: 100% locks every note strictly onto the grid; 50-70% tightens sloppy timing while keeping natural human groove.");
     quantStrSlider.onValueChange = [this] { pushPostProcessSettings(); };
 
     styleLabel(scaleLabel);
@@ -179,30 +238,39 @@ ControlSidebarContent::ControlSidebarContent(MidMakerAudioProcessor& proc)
         rootBox.addItem(MusicTheory::pitchClassName(r), r + 1);
     for (int s = 0; s <= static_cast<int>(ScaleType::HarmonicMinor); ++s)
         scaleBox.addItem(MusicTheory::scaleName(static_cast<ScaleType>(s)), s + 1);
+    rootBox.setTooltip("Key Root (Home Note): The main note your song revolves around (e.g., C in C Major). You can also click any wedge on the Circle of 5ths!");
+    scaleBox.setTooltip("Scale (Mood): The set of notes that sound good together. Highlighted blue rows on the piano roll are safe in-scale notes!");
     rootBox.onChange = [this] { pushPostProcessSettings(); };
     scaleBox.onChange = [this] { pushPostProcessSettings(); };
     addAndMakeVisible(rootBox);
     addAndMakeVisible(scaleBox);
 
     detectKeyBtn.setColour(juce::TextButton::buttonColourId, Theme::accentBlue.withAlpha(0.30f));
+    detectKeyBtn.setTooltip("Auto-Detect Key & Chords: Analyzes your notes automatically to find the song's home key, highlight safe notes on the piano roll, and label chords.");
     detectKeyBtn.onClick = [this] {
         processor.autoDetectAndApplyKey(true);
         refreshFromProcessor();
     };
     addAndMakeVisible(detectKeyBtn);
 
+    snapScaleToggle.setTooltip("Snap Notes to Scale: Automatically fixes any out-of-key 'wrong' notes by nudging them to the closest note that fits your selected scale!");
     snapScaleToggle.onClick = [this] { pushPostProcessSettings(); };
     addAndMakeVisible(snapScaleToggle);
 
     styleLabel(transposeLabel);
     styleSlider(transposeSlider, -24.0, 24.0, 1.0, " st");
+    transposeSlider.setTooltip("Transpose (Semitones): Shifts every note up or down by piano keys. +12 = one full octave higher, -12 = one full octave lower.");
     transposeSlider.onValueChange = [this] { pushPostProcessSettings(); };
 
+    applyPostBtn.setTooltip("Applies your current Quantize Grid, Scale Snap, and Transpose permanently onto your manually edited notes.");
     applyPostBtn.onClick = [this] { processor.applyPostProcessingToEditedNotes(); };
     addAndMakeVisible(applyPostBtn);
 
     // --- Section 3: Live Audio-to-MIDI Out ---
     liveEnableToggle.setColour(juce::ToggleButton::tickColourId, Theme::accentGreen);
+    liveEnableToggle.setTooltip("Live MIDI Out: Converts incoming mic/guitar/vocal audio into real-time MIDI notes as you play — route MidMaker's MIDI Out to any synth in your DAW!");
+    liveMonitorToggle.setTooltip("Monitor Preview Synth: Hear the built-in electric piano play your live-detected notes immediately (great for humming or singing melodies in Standalone).");
+    liveBendToggle.setTooltip("Live Pitch Bend: Sends smooth real-time pitch bends so vibrato and slides translate naturally to your synth.");
     liveEnableToggle.onClick = [this] { pushLiveSettings(); };
     liveMonitorToggle.onClick = [this] { pushLiveSettings(); };
     liveBendToggle.onClick = [this] { pushLiveSettings(); };
@@ -212,10 +280,12 @@ ControlSidebarContent::ControlSidebarContent(MidMakerAudioProcessor& proc)
 
     styleLabel(liveGateLabel);
     styleSlider(liveGateSlider, -60.0, -6.0, 1.0, " dB");
+    liveGateSlider.setTooltip("Noise Gate (dB): Ignores quiet background room noise below this volume. Raise it if background hum triggers unwanted notes.");
     liveGateSlider.onValueChange = [this] { pushLiveSettings(); };
 
     styleLabel(liveStabLabel);
     styleSlider(liveStabSlider, 1.0, 6.0, 1.0);
+    liveStabSlider.setTooltip("Pitch Stability: Higher = waits a few extra milliseconds before switching notes to prevent glitchy jumps. Lower = fastest response.");
     liveStabSlider.onValueChange = [this] { pushLiveSettings(); };
 
     addAndMakeVisible(liveTuner);
@@ -231,7 +301,7 @@ void ControlSidebarContent::updateModeVisibility()
         &onsetLabel, &onsetSlider, &frameLabel, &frameSlider,
         &minLenLabel, &minLenSlider, &rangeLabel, &minNoteBox, &maxNoteBox,
         &pitchBendToggle, &melodiaToggle,
-        &circleOfFifths, &circleHintLabel, &scaleLabel, &rootBox, &scaleBox,
+        &circleOfFifths, &theoryGuideBox, &scaleLabel, &rootBox, &scaleBox,
         &detectKeyBtn, &snapScaleToggle, &transposeLabel, &transposeSlider
     };
     for (juce::Component* c : melodicComps)
@@ -345,11 +415,11 @@ void ControlSidebarContent::resized()
 
     if (!drums)
     {
-        const int wheelSize = std::clamp(iw, 180, 232);
+        const int wheelSize = std::clamp(iw, 180, 224);
         circleOfFifths.setBounds(ix + (iw - wheelSize) / 2, cy, wheelSize, wheelSize);
-        cy += wheelSize + 2;
-        circleHintLabel.setBounds(ix, cy, iw, 14);
-        cy += 18;
+        cy += wheelSize + 6;
+        theoryGuideBox.setBounds(ix, cy, iw, 66);
+        cy += 74;
 
         scaleLabel.setBounds(ix, cy, iw, 16);
         cy += 18;
@@ -516,6 +586,9 @@ void ControlSidebarContent::refreshFromProcessor()
     quantStrSlider.setValue(pp.quantizeStrength * 100.0, juce::dontSendNotification);
     rootBox.setSelectedId(pp.scaleRoot + 1, juce::dontSendNotification);
     scaleBox.setSelectedId(static_cast<int>(pp.scaleType) + 1, juce::dontSendNotification);
+    scaleBox.setTooltip("Current Scale (" + MusicTheory::scaleName(pp.scaleType) + "): "
+                        + MusicTheory::describeScale(pp.scaleType)
+                        + "\nHighlighted blue rows on the piano roll show notes inside this scale.");
     snapScaleToggle.setToggleState(pp.snapToScale, juce::dontSendNotification);
     transposeSlider.setValue(pp.transposeSemitones, juce::dontSendNotification);
 

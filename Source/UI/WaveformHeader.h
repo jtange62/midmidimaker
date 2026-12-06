@@ -7,7 +7,8 @@
 namespace midmaker
 {
 
-class WaveformHeader : public juce::Component
+class WaveformHeader : public juce::Component,
+                       public juce::SettableTooltipClient
 {
 public:
     explicit WaveformHeader(MidMakerAudioProcessor& proc);

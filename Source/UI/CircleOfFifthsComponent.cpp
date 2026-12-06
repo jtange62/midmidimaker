@@ -16,7 +16,12 @@ constexpr const char* kInnerLabels[12] = { "Am", "Em", "Bm", "F#m", "C#m", "G#m"
 CircleOfFifthsComponent::CircleOfFifthsComponent(MidMakerAudioProcessor& proc)
     : processor(proc)
 {
-    setTooltip("Click wedge: Set key & audition  |  Double-click: Insert chord at playhead  |  Right-click: Audition triad");
+    setTooltip("Circle of 5ths: A map of chords that sound great together!\n"
+               "- Outer ring = Major (happy/bright) chords\n"
+               "- Inner ring = Minor (emotional/warm) chords\n"
+               "- Blue glow = chords that belong to your song's key\n"
+               "- Gold glow = chord playing right now\n"
+               "Click to set key & hear | Double-click to insert chord | Right-click to preview.");
 }
 
 juce::Colour CircleOfFifthsComponent::colorForFifthsIndex(int idx)
@@ -252,10 +257,46 @@ void CircleOfFifthsComponent::paint(juce::Graphics& g)
 void CircleOfFifthsComponent::mouseMove(const juce::MouseEvent& e)
 {
     const auto hit = hitTestWheel(e.position);
-    if (hit.fifthsIndex != hovered.fifthsIndex || hit.isMinorRing != hovered.isMinorRing)
+    if (hit.fifthsIndex != hovered.fifthsIndex || hit.isMinorRing != hovered.isMinorRing || hit.isCenterHub != hovered.isCenterHub)
     {
         hovered = hit;
         setMouseCursor(hit.fifthsIndex >= 0 ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
+
+        const auto pp = processor.getPostProcessSettings();
+        const auto detKey = processor.getDetectedKey();
+        const bool usingManualKey = (pp.scaleType != ScaleType::Chromatic);
+        const int activeKeyRoot = usingManualKey ? pp.scaleRoot : detKey.root;
+        const ScaleType activeKeyScale = usingManualKey ? pp.scaleType : detKey.scale;
+
+        if (hit.fifthsIndex >= 0)
+        {
+            const int wedgeRoot = hit.isMinorRing
+                ? MusicTheory::circleOfFifthsMinorRoot(hit.fifthsIndex)
+                : MusicTheory::circleOfFifthsMajorRoot(hit.fifthsIndex);
+            const std::string qual = hit.isMinorRing ? "m" : "";
+            const juce::String label = hit.isMinorRing ? kInnerLabels[hit.fifthsIndex] : kOuterLabels[hit.fifthsIndex];
+            const juce::String fullType = hit.isMinorRing ? " Minor" : " Major";
+            const juce::String roman = MusicTheory::romanNumeralForChord(wedgeRoot, qual, activeKeyRoot, activeKeyScale);
+            const juce::String notesStr = MusicTheory::chordNotesSummary(wedgeRoot, qual);
+            const juce::String role = MusicTheory::describeChordRoleInKey(wedgeRoot, hit.isMinorRing, activeKeyRoot, activeKeyScale);
+
+            const juce::String title = label + " (" + roman + ")  |  " + notesStr;
+            const juce::String tip = label + fullType + " (" + roman + ")  |  Notes: " + notesStr + "\n"
+                                   + role + "\n"
+                                   + "Click: set key & hear  |  Dbl-Click: drop into song  |  Right-Click: preview";
+            setTooltip(tip);
+            if (onHoverInfoChanged)
+                onHoverInfoChanged(title, role);
+        }
+        else
+        {
+            const juce::String defaultTip =
+                "Circle of 5ths: Neighbors on this wheel share almost all the same notes, so moving between glowing blue chords always sounds musical!\n"
+                "Hover any wedge to see its notes and emotional role. Click to set key, double-click to insert a chord.";
+            setTooltip(defaultTip);
+            if (onHoverInfoChanged)
+                onHoverInfoChanged({}, {});
+        }
         repaint();
     }
 }
@@ -264,6 +305,8 @@ void CircleOfFifthsComponent::mouseExit(const juce::MouseEvent&)
 {
     hovered = {};
     setMouseCursor(juce::MouseCursor::NormalCursor);
+    if (onHoverInfoChanged)
+        onHoverInfoChanged({}, {});
     repaint();
 }
 

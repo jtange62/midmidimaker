@@ -67,18 +67,37 @@ void MidMakerAudioProcessorEditor::paint(juce::Graphics& g)
 {
     g.fillAll(Theme::bgRoot);
 
-    // Bottom shortcut hint bar (22px)
-    const auto footer = getLocalBounds().removeFromBottom(22);
+    // Bottom live plain-English helper bar (26px)
+    const auto footer = getLocalBounds().removeFromBottom(26);
     g.setColour(Theme::bgPanel);
     g.fillRect(footer);
     g.setColour(Theme::border);
     g.fillRect(footer.getX(), footer.getY(), footer.getWidth(), 1);
 
-    g.setColour(Theme::textMuted);
-    g.setFont(juce::FontOptions(10.8f));
-    g.drawText("Space: Play/Stop   |   Double-Click Grid: Draw Note   |   Right-Click Note: Delete   |   Ctrl+Wheel: Zoom   |   Alt+Drag: Free Timing   |   Drag 'Drag MIDI to DAW' directly into your DAW",
-               footer.reduced(12, 0),
-               juce::Justification::centredLeft, true);
+    const bool hasLiveTip = liveFooterTip.isNotEmpty();
+    if (hasLiveTip)
+    {
+        // Subtle cyan accent badge "TIP"
+        auto badge = footer.reduced(10, 5).removeFromLeft(34).toFloat();
+        g.setColour(Theme::accentCyan.withAlpha(0.18f));
+        g.fillRoundedRectangle(badge, 4.0f);
+        g.setColour(Theme::accentCyan);
+        g.setFont(juce::FontOptions(10.0f).withStyle("Bold"));
+        g.drawText("TIP", badge, juce::Justification::centred, false);
+
+        g.setColour(Theme::textPrimary);
+        g.setFont(juce::FontOptions(11.3f));
+        g.drawText(liveFooterTip, footer.withTrimmedLeft(52).reduced(0, 2),
+                   juce::Justification::centredLeft, true);
+    }
+    else
+    {
+        g.setColour(Theme::textMuted);
+        g.setFont(juce::FontOptions(11.0f));
+        g.drawText("Hover over ANY control, chord pill, piano key, or Circle of 5ths wedge for instant plain-English music theory tips  |  Space: Play/Stop  |  Ctrl+Wheel: Zoom",
+                   footer.reduced(12, 0),
+                   juce::Justification::centredLeft, true);
+    }
 }
 
 void MidMakerAudioProcessorEditor::paintOverChildren(juce::Graphics& g)
@@ -106,7 +125,7 @@ void MidMakerAudioProcessorEditor::paintOverChildren(juce::Graphics& g)
 void MidMakerAudioProcessorEditor::resized()
 {
     auto area = getLocalBounds();
-    area.removeFromBottom(22); // Footer bar
+    area.removeFromBottom(26); // Live helper footer bar
 
     topToolbar.setBounds(area.removeFromTop(56));
 
@@ -254,10 +273,34 @@ void MidMakerAudioProcessorEditor::timerCallback()
         topToolbar.refreshFromProcessor();
     }
 
-    // Keep live audio-to-MIDI tuner meter & input level smooth at 30 Hz
+    // Keep live audio-to-MIDI tuner meter & Circle of 5ths smooth at 30 Hz
     sidebar.refreshLiveMeter();
     if (processor.getLiveMidiSettings().enabled)
         pianoRoll.repaint();
+
+    // Update 0-ms instant plain-English helper bar from whatever control/chord/wedge the mouse is over
+    juce::String hoveredTip;
+    if (auto* underMouse = juce::Desktop::getInstance().getMainMouseSource().getComponentUnderMouse())
+    {
+        for (juce::Component* c = underMouse; c != nullptr && c != this; c = c->getParentComponent())
+        {
+            if (auto* tc = dynamic_cast<juce::TooltipClient*>(c))
+            {
+                auto t = tc->getTooltip().trim();
+                if (t.isNotEmpty())
+                {
+                    hoveredTip = t.replace("\n", "  |  ");
+                    break;
+                }
+            }
+        }
+    }
+
+    if (hoveredTip != liveFooterTip)
+    {
+        liveFooterTip = hoveredTip;
+        repaint(getLocalBounds().removeFromBottom(26));
+    }
 }
 
 } // namespace midmaker

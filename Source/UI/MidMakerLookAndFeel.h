@@ -54,6 +54,41 @@ public:
         setColour(juce::ToggleButton::tickColourId, Theme::accentCyan);
         setColour(juce::ScrollBar::thumbColourId, Theme::borderBright);
         setColour(juce::ScrollBar::trackColourId, Theme::bgRoot);
+        setColour(juce::TooltipWindow::backgroundColourId, Theme::bgCard);
+        setColour(juce::TooltipWindow::textColourId, Theme::textPrimary);
+        setColour(juce::TooltipWindow::outlineColourId, Theme::accentCyan.withAlpha(0.65f));
+    }
+
+    juce::Rectangle<int> getTooltipBounds(const juce::String& tipText, juce::Point<int> screenPos, juce::Rectangle<int> parentArea) override
+    {
+        juce::AttributedString s;
+        s.setJustification(juce::Justification::centredLeft);
+        s.append(tipText, juce::FontOptions(12.5f), Theme::textPrimary);
+        juce::TextLayout tl;
+        tl.createLayout(s, 330.0f);
+
+        const int w = static_cast<int>(std::ceil(tl.getWidth())) + 20;
+        const int h = static_cast<int>(std::ceil(tl.getHeight())) + 16;
+
+        return juce::Rectangle<int>(screenPos.x > parentArea.getCentreX() ? screenPos.x - (w + 14) : screenPos.x + 14,
+                                     screenPos.y > parentArea.getCentreY() ? screenPos.y - (h + 10) : screenPos.y + 16,
+                                     w, h).constrainedWithin(parentArea.reduced(6));
+    }
+
+    void drawTooltip(juce::Graphics& g, const juce::String& text, int width, int height) override
+    {
+        const auto bounds = juce::Rectangle<float>(0.5f, 0.5f, static_cast<float>(width) - 1.0f, static_cast<float>(height) - 1.0f);
+        g.setColour(Theme::bgPanel.brighter(0.06f));
+        g.fillRoundedRectangle(bounds, 7.0f);
+        g.setColour(Theme::accentCyan.withAlpha(0.75f));
+        g.drawRoundedRectangle(bounds, 7.0f, 1.2f);
+
+        juce::AttributedString s;
+        s.setJustification(juce::Justification::centredLeft);
+        s.append(text, juce::FontOptions(12.5f), Theme::textPrimary);
+        juce::TextLayout tl;
+        tl.createLayout(s, static_cast<float>(width - 20));
+        tl.draw(g, juce::Rectangle<float>(10.0f, 8.0f, static_cast<float>(width - 20), static_cast<float>(height - 16)));
     }
 
     void drawButtonBackground(juce::Graphics& g,

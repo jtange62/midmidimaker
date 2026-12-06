@@ -33,6 +33,13 @@ public:
     static juce::String romanNumeralForChord(int chordRoot, const std::string& quality, int keyRoot, ScaleType keyScale);
     static std::vector<int> buildTriadMidiNotes(int rootPitchClass, bool isMinor, int baseOctaveMidi = 48);
 
+    // Beginner-friendly plain-English music theory explanations for hover tips & guides
+    static juce::String describeChordQuality(const std::string& quality);
+    static juce::String describeChordRoleInKey(int chordRoot, bool chordIsMinor, int keyRoot, ScaleType keyScale);
+    static juce::String describeScale(ScaleType scale);
+    static juce::String chordNotesSummary(int rootPitchClass, const std::string& quality);
+    static juce::String describeChordEvent(const ChordEvent& chord, int keyRoot, ScaleType keyScale);
+
     // Krumhansl-Schmuckler key-finding algorithm weighted by note duration and velocity
     static DetectedKey detectKey(const std::vector<NoteEvent>& notes);
 

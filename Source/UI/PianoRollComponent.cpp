@@ -830,20 +830,103 @@ void PianoRollComponent::drawVelocityLane(juce::Graphics& g, juce::Rectangle<int
 //==============================================================================
 void PianoRollComponent::mouseMove(const juce::MouseEvent& e)
 {
+    const bool drums = processor.isDrumMode();
+    const auto pp = processor.getPostProcessSettings();
+    const auto detKey = processor.getDetectedKey();
+    const int activeRoot = (pp.scaleType != ScaleType::Chromatic) ? pp.scaleRoot : detKey.root;
+    const ScaleType activeScale = (pp.scaleType != ScaleType::Chromatic) ? pp.scaleType : detKey.scale;
+
+    if (!drums && getChordLaneArea().contains(e.getPosition()))
+    {
+        setMouseCursor(juce::MouseCursor::PointingHandCursor);
+        const double hoverSec = xToSec(e.position.x);
+        for (const auto& c : chords)
+        {
+            if (hoverSec >= c.startSec && hoverSec <= c.endSec)
+            {
+                setTooltip(MusicTheory::describeChordEvent(c, activeRoot, activeScale));
+                return;
+            }
+        }
+        setTooltip("Chord Track: Automatically shows the chords detected in your audio. Hover any chord pill to learn its notes & mood, or click to hear it!");
+        return;
+    }
+
+    if (getKeysArea().contains(e.getPosition()))
+    {
+        setMouseCursor(juce::MouseCursor::PointingHandCursor);
+        const int midi = yToMidi(e.position.y);
+        if (drums)
+        {
+            juce::String desc;
+            switch (midi)
+            {
+                case DrumNotes::Kick:      desc = "Kick (GM MIDI 36 / C1): Deep low-end bass drum pulse. Click to hear!"; break;
+                case DrumNotes::Snare:     desc = "Snare (GM MIDI 38 / D1): Crisp backbeat crack on beats 2 & 4. Click to hear!"; break;
+                case DrumNotes::Clap:      desc = "Clap (GM MIDI 39 / D#1): Snappy handclap layer. Click to hear!"; break;
+                case DrumNotes::ClosedHat: desc = "Closed Hi-Hat (GM MIDI 42 / F#1): Tight rhythmic ticking (automatically stops Open HH). Click to hear!"; break;
+                case DrumNotes::OpenHat:   desc = "Open Hi-Hat (GM MIDI 46 / A#1): Sizzling, sustained off-beat hat. Click to hear!"; break;
+                case DrumNotes::LowTom:    desc = "Low Tom (GM MIDI 45 / A1): Deep resonant tom drum for fills. Click to hear!"; break;
+                case DrumNotes::HighTom:   desc = "High Tom (GM MIDI 48 / C2): Higher pitched tom drum for fills. Click to hear!"; break;
+                case DrumNotes::Crash:     desc = "Crash Cymbal (GM MIDI 49 / C#2): Explosive accent on bar 1 / chorus drops. Click to hear!"; break;
+                case DrumNotes::Ride:      desc = "Ride Cymbal (GM MIDI 51 / D#2): Steady shimmering cymbal pulse. Click to hear!"; break;
+                default:                   desc = MusicTheory::drumNoteName(midi) + " (Click to audition)"; break;
+            }
+            setTooltip(desc);
+        }
+        else
+        {
+            const juce::String name = MusicTheory::midiNoteName(midi);
+            if (pp.scaleType != ScaleType::Chromatic)
+            {
+                const bool inScale = MusicTheory::isNoteInScale(midi, pp.scaleRoot, pp.scaleType);
+                const juce::String keyLabel = MusicTheory::pitchClassName(pp.scaleRoot) + " " + MusicTheory::scaleName(pp.scaleType);
+                setTooltip(name + (inScale
+                    ? (" — IN SCALE (" + keyLabel + "): Safe note that sounds great in this key! Click to hear.")
+                    : (" — OUTSIDE " + keyLabel + ": Adds tension/color (or enable 'Snap Notes to Scale' to auto-correct). Click to hear.")));
+            }
+            else
+            {
+                setTooltip("Piano Key " + name + " (MIDI " + juce::String(midi) + "): Click or drag vertically to hear notes.");
+            }
+        }
+        return;
+    }
+
     if (getGridArea().contains(e.getPosition()))
     {
         bool hitL = false, hitR = false;
         const int idx = hitTestNote(e.position, hitL, hitR);
         if (idx >= 0 && (hitL || hitR))
+        {
             setMouseCursor(juce::MouseCursor::LeftRightResizeCursor);
+            setTooltip("Drag left/right edge to make this note shorter or longer.");
+        }
         else if (idx >= 0)
+        {
             setMouseCursor(juce::MouseCursor::DraggingHandCursor);
+            const auto& n = notes[static_cast<size_t>(idx)];
+            const juce::String nName = drums ? MusicTheory::drumNoteName(n.midiNote) : MusicTheory::midiNoteName(n.midiNote);
+            setTooltip(nName + "  |  Velocity: " + juce::String(static_cast<int>(std::round(n.velocity * 100.0f)))
+                       + "%  |  Drag to move, drag edges to resize, right-click to delete.");
+        }
         else
+        {
             setMouseCursor(juce::MouseCursor::NormalCursor);
+            setTooltip(drums
+                ? "Drum Grid: Double-click any lane to add a drum hit, drag hits to move, right-click to delete, Ctrl+Wheel to zoom."
+                : "Piano Roll: Double-click to draw a note, drag to select multiple notes, right-click to delete, Ctrl+Wheel to zoom.");
+        }
     }
     else if (getVelocityArea().contains(e.getPosition()))
     {
         setMouseCursor(juce::MouseCursor::UpDownResizeCursor);
+        setTooltip("Velocity Lane (Loudness / Feel): Taller bars = harder, louder hits; shorter bars = softer ghost notes. Click & drag across bars to sculpt dynamics!");
+    }
+    else if (getRulerArea().contains(e.getPosition()))
+    {
+        setMouseCursor(juce::MouseCursor::PointingHandCursor);
+        setTooltip("Time Ruler (Bars & Seconds): Click or drag to scrub playback position anywhere in your song.");
     }
     else
     {

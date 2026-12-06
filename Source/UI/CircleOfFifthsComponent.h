@@ -28,6 +28,7 @@ public:
     void mouseDoubleClick(const juce::MouseEvent& e) override;
 
     std::function<void(int root, ScaleType scale)> onKeySelected;
+    std::function<void(const juce::String& title, const juce::String& detail)> onHoverInfoChanged;
 
 private:
     struct HitResult

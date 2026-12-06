@@ -10,6 +10,7 @@ namespace midmaker
 {
 
 class PianoRollComponent : public juce::Component,
+                           public juce::SettableTooltipClient,
                            private juce::ScrollBar::Listener
 {
 public:
